@@ -141,6 +141,7 @@ All rows were reproduced by running the code. Line numbers refer to the baseline
 | AES-22 | P3 | DEFERRED | Silent coercion | `src/aes/loader.py:46` | YAML 1.1 typing rewrites unquoted values: `id: 010` is recorded as `8`, `title: off` as `False`, step id `1:30` as `90`. | Require quoted text for ids and titles. Open: rejects files that load today. | Loader test |
 | AES-23 | P2 | DEFERRED | Verification blind spot | `src/aes/evidence.py:76`, `:121` | Ctrl-C cleanup is untested: narrowing either `except BaseException` to `except Exception` keeps the suite green. | Add `KeyboardInterrupt` rollback tests. | Mutation check |
 | AES-24 | P3 | DEFERRED | Verification blind spot | `tests/test_aes_cli.py:67`; `src/aes/evidence.py:112-114`; `src/aes/runner.py:19` | Evidence fields (`scenario_id`, `summary`, `success`) and recorded step goals are barely asserted; one rollback test passes with the rollback removed. | Assert entry and step contents; fix the test. | Mutation check |
+| AES-25 | P3 | DEFERRED | Failure semantics | `src/aes/evidence.py:221-232`; `src/aes/cli.py:29` | If the very first run is killed before its log line, `verify` reports no chained entries and does not name the orphaned record. Argument errors print two lines, not one. | Check orphans first; decide whether usage output counts. | Tests |
 
 ## 10. Run 2: Selected Batch
 
