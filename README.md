@@ -44,7 +44,7 @@ flowchart TB
         E["Evidence writer<br/>evidence.py"]
     end
     subgraph out["Output directory"]
-        J["runs/&lt;run_id&gt;.json"]
+        J["runs/{run_id}.json"]
         G["evidence.jsonl"]
     end
     V["Verifier<br/>aes verify"]
