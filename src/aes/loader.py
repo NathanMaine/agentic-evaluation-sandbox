@@ -11,7 +11,7 @@ from .models import Role, Scenario, Step
 
 def _duplicate(key: str) -> ValueError:
     hint = "; to merge several mappings use '<<: [*a, *b]'" if key == "<<" else ""
-    return ValueError(f"duplicate key '{key}': only one of its values would be kept{hint}")
+    return ValueError(f"duplicate key {key!r}: only one of its values would be kept{hint}")
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):

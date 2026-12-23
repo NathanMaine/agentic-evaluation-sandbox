@@ -568,3 +568,54 @@ def test_unlogged_run_record_is_never_overwritten(tmp_path):
         write_run_artifacts(_record("r1"), tmp_path)
 
     assert record.read_text(encoding="utf-8") == "left by an interrupted run"
+
+
+def test_run_id_that_differs_only_by_case_from_a_logged_one_is_refused(tmp_path):
+    # On a case-insensitive filesystem both ids name the same record file.
+    write_run_artifacts(_record("r1"), tmp_path)
+    (tmp_path / "runs" / "r1.json").unlink()
+
+    with pytest.raises(ValueError, match="already"):
+        write_run_artifacts(_record("R1"), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [('"entry_hash": "', '"entry_hash": "x'), ('"success": true', '"success": false')],
+    ids=["hash", "content"],
+)
+def test_run_refuses_to_build_on_an_altered_last_entry(tmp_path, old, new):
+    log = _two_runs(tmp_path)
+    _rewrite(log, lambda ls: [ls[0], ls[1].replace(old, new, 1)])
+    before = log.read_bytes()
+
+    with pytest.raises(ValueError, match="aes verify"):
+        write_run_artifacts(_record("r3"), tmp_path)
+
+    assert log.read_bytes() == before
+
+
+def test_run_refuses_a_log_line_too_deeply_nested_to_parse(tmp_path):
+    log = _two_runs(tmp_path)
+    log.write_bytes(log.read_bytes() + b"[" * 200_000 + b"\n")
+
+    with pytest.raises(ValueError, match="aes verify"):
+        write_run_artifacts(_record("r3"), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "name, body",
+    [
+        ("s.yaml", '"\\e[2J": 1\n"\\e[2J": 2\nsteps: [{goal: g}]\n'),
+        ("s.json", '{"\\u001b[2J": 1, "\\u001b[2J": 2, "steps": [{"goal": "g"}]}'),
+    ],
+    ids=["yaml", "json"],
+)
+def test_duplicate_key_message_cannot_forge_terminal_output(tmp_path, capsys, name, body):
+    path = tmp_path / name
+    path.write_text(body, encoding="utf-8")
+
+    assert main(["run", "--scenario", str(path), "--out", str(tmp_path / "out")]) == 2
+    err = capsys.readouterr().err
+    assert "duplicate key" in err
+    assert "\x1b" not in err
