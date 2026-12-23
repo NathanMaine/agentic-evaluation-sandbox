@@ -132,12 +132,15 @@ All rows were reproduced by running the code. Line numbers refer to the baseline
 
 | ID | Sev | Status | Category | Location | Gap / failure mode | Proposed fix | Verification |
 |---|---|---|---|---|---|---|---|
-| AES-16 | P1 | SELECTED | Silent failure | `src/aes/loader.py:22-24` | A repeated key in YAML or JSON (a second `steps:` or `goal:`) silently discards the earlier value; the run exits 0. | Reject duplicate keys; keep YAML merge keys working. | Loader tests |
-| AES-17 | P1 | SELECTED | Unrecoverable state | `src/aes/evidence.py:99-104` | Run id uniqueness is checked against the record file only. If a logged run's record is gone, reusing the id exits 0 and `verify` fails from then on. | Also refuse an id already in the log. | Evidence test |
-| AES-18 | P1 | SELECTED | Silent failure | `src/aes/evidence.py:48-61` | A log whose last line is corrupt or unhashed (after the chain started) is treated as a pre-hashing log. `run` appends to it, reports success, and the new entry chains to the damage. | Refuse to append; point to `aes verify`. | Evidence tests |
-| AES-19 | P3 | DEFERRED | Failure semantics | `src/aes/evidence.py:155` | A pathologically nested log line makes `verify` print a `RecursionError` traceback. | Catch it with the JSON error. | CLI test |
+| AES-16 | P1 | COMPLETED: `-k 'duplicate_keys or merge'` | Silent failure | `src/aes/loader.py:22-24` | A repeated key in YAML or JSON (a second `steps:` or `goal:`) silently discards the earlier value; the run exits 0. | Reject duplicate keys; keep YAML merge keys working. | Loader tests |
+| AES-17 | P1 | COMPLETED: `-k 'already_in_the_log or unlogged'` | Unrecoverable state | `src/aes/evidence.py:99-104` | Run id uniqueness is checked against the record file only. If a logged run's record is gone, reusing the id exits 0 and `verify` fails from then on. | Also refuse an id already in the log. | Evidence test |
+| AES-18 | P1 | COMPLETED: `-k 'damaged_log or corrupt_line'` | Silent failure | `src/aes/evidence.py:48-61` | A log whose last line is corrupt or unhashed (after the chain started) is treated as a pre-hashing log. `run` appends to it, reports success, and the new entry chains to the damage. | Refuse to append; point to `aes verify`. | Evidence tests |
+| AES-19 | P3 | DEFERRED | Failure semantics | `src/aes/evidence.py:155` | A pathologically nested log line makes `verify` print a `RecursionError` traceback (`run` now refuses cleanly). | Catch it with the JSON error. | CLI test |
 | AES-20 | P3 | DEFERRED | Unvalidated input | `src/aes/loader.py:90-91`, `:80` | Empty strings are accepted as scenario id, title or step id. | Require non-empty text. Open: may reject existing files. | Loader test |
 | AES-21 | P3 | DEFERRED | Portability | `src/aes/loader.py:17` | A `.json` scenario saved with a byte-order mark is rejected (with a clear message); YAML accepts it. | Read as `utf-8-sig`. | Loader test |
+| AES-22 | P3 | DEFERRED | Silent coercion | `src/aes/loader.py:46` | YAML 1.1 typing rewrites unquoted values: `id: 010` is recorded as `8`, `title: off` as `False`, step id `1:30` as `90`. | Require quoted text for ids and titles. Open: rejects files that load today. | Loader test |
+| AES-23 | P2 | DEFERRED | Verification blind spot | `src/aes/evidence.py:76`, `:121` | Ctrl-C cleanup is untested: narrowing either `except BaseException` to `except Exception` keeps the suite green. | Add `KeyboardInterrupt` rollback tests. | Mutation check |
+| AES-24 | P3 | DEFERRED | Verification blind spot | `tests/test_aes_cli.py:67`; `src/aes/evidence.py:112-114`; `src/aes/runner.py:19` | Evidence fields (`scenario_id`, `summary`, `success`) and recorded step goals are barely asserted; one rollback test passes with the rollback removed. | Assert entry and step contents; fix the test. | Mutation check |
 
 ## 10. Run 2: Selected Batch
 
@@ -147,3 +150,45 @@ AES-16, AES-17, AES-18.
 - **Intentional behavior changes:** scenarios with duplicate keys are rejected (YAML requires unique keys); `run` refuses a damaged log and a logged run id.
 - **Zero-dependency check:** standard library and the existing PyYAML.
 - **Rollback:** one local commit per item on `fix/audit-run2`.
+
+## 11. Run 2: Independent Review
+
+One reviewing agent audited `main` first, without seeing this run's findings, and then reviewed the fixes. It found AES-16, 17 and 18 independently. It also confirmed that the run 1 fixes in `36f1f1b` (never re-reviewed until now) held up apart from the interrupt-handling test gap (AES-23).
+
+| Found in this run's own fixes | Resolution |
+|---|---|
+| The new log check ran before the exclusive create, so no test protected an unlogged run record from being overwritten | Test added |
+| Two `<<` merge keys were exempted; PyYAML 6.0.5 (what CI installs) silently drops the first. Also caught by a clean-clone test run | Rejected; `<<: [*a, *b]` is the supported form |
+| A logged id could be reused in another case (`r1`, `R1`), which shares a record file on macOS | Ids compared without case |
+| `run` trusted any last line carrying a hash field | The last entry's bytes and hash are checked |
+| The duplicate key message printed raw control characters | Key names escaped |
+
+The last fix commit (`250fa74`) was reviewed again and found clean.
+
+## 12. Run 2: Post-Remediation Health
+
+| Check | Baseline | Final |
+|---|---|---|
+| Tests, Python 3.12.8, PyYAML 6.0.3 | 72 passed | 93 passed |
+| Tests, fresh venv, Python 3.11.13, PyYAML 6.0.5 | 72 passed | 93 passed |
+| Tests, fresh venv, Python 3.10.22, PyYAML 6.0.5 | 72 passed | 93 passed |
+| `ruff check src tests` | clean | clean |
+| `mypy src` | clean | clean |
+| Appending to logs written by `2942e04` and `1e73d31` | n/a | works, then verifies |
+
+All runs were on macOS. GitHub Actions has not run on this branch because it has not been pushed.
+
+### Behavior changes
+- Scenarios that repeat a key in one mapping, including two `<<` keys, are rejected.
+- `run` refuses a run id already in the log, ignoring case (on Linux too), even if its record file is gone.
+- `run` refuses to append when the last log line is damaged or altered. Repair the log, or use a new `--out` directory.
+
+### Residual risk
+- `run` checks only the last line of a chained log. Damage further up is found by `verify`, not by `run`.
+- Logs already broken by these defects on `main` stay broken; this run prevents new ones.
+- The residual risks in section 6 still apply (unkeyed chain, no writer lock on Windows).
+
+### Next priorities
+1. OD-1 and OD-2: what a stub run should report, and whether to build a real Judge.
+2. AES-10: CI runs only tests, only on 3.11. Add lint, type and Python version gates.
+3. AES-23: cover Ctrl-C rollback.
