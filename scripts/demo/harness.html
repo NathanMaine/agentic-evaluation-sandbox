@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1280px; height: 720px; overflow: hidden; background: #0b0f17; color: #d6deeb;
+         font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  header { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px;
+           border-bottom: 1px solid #1f2937; }
+  header h1 { font-size: 21px; font-weight: 600; }
+  #count { color: #7dd3fc; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; }
+  main { display: flex; gap: 16px; padding: 16px 24px; height: 616px; }
+  #term { width: 940px; background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 14px 16px;
+          font: 13.5px/1.45 Menlo, Consolas, "DejaVu Sans Mono", monospace; overflow: hidden;
+          white-space: pre-wrap; overflow-wrap: anywhere; }
+  #term > div { min-height: 1.45em; }
+  .cmd { color: #e5e7eb; margin-top: 8px; }
+  .cmd:first-child { margin-top: 0; }
+  .prompt { color: #34d399; }
+  .note { color: #94a3b8; font-style: italic; margin-top: 8px; }
+  .out { color: #cbd5e1; }
+  .warn { color: #fbbf24; }
+  .err { color: #f87171; }
+  .ok { color: #34d399; }
+  .exit { font-size: 12px; color: #64748b; }
+  aside { flex: 1; display: flex; flex-direction: column; align-items: stretch; }
+  .box { border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; color: #64748b; font-size: 13px; }
+  .box b { display: block; font-size: 14px; color: #94a3b8; font-weight: 600; }
+  .box.on { border-color: #38bdf8; background: #0c2233; color: #bae6fd; }
+  .box.on b { color: #f0f9ff; }
+  .box.fail { border-color: #f87171; background: #2a1215; color: #fecaca; }
+  .box.fail b { color: #fff1f2; }
+  .arrow { text-align: center; color: #334155; line-height: 18px; }
+  footer { height: 40px; padding: 0 24px; display: flex; align-items: center; color: #fbbf24; font-size: 13px; }
+</style>
+</head>
+<body>
+<header><h1 id="title"></h1><span id="count"></span></header>
+<main>
+  <div id="term"></div>
+  <aside id="pipeline"></aside>
+</main>
+<footer>Stub runner: no agent is executed or evaluated. Synthetic data, frozen demo clock.</footer>
+<script>
+const STAGES = [
+  ["scenario", "Scenario file", "YAML or JSON"],
+  ["loader", "Loader", "validates, rejects duplicates"],
+  ["runner", "Runner", "stub Doer and Judge"],
+  ["evidence", "Evidence writer", "run record + hash chain"],
+  ["verify", "aes verify", "detects later edits"],
+];
+window.render = (state) => {
+  document.getElementById("title").textContent = state.title;
+  document.getElementById("count").textContent = state.count;
+  const term = document.getElementById("term");
+  term.replaceChildren(...state.lines.map(([kind, text]) => {
+    const div = document.createElement("div");
+    div.className = kind;
+    if (kind === "cmd") {
+      const prompt = document.createElement("span");
+      prompt.className = "prompt";
+      prompt.textContent = "demo@platform:/workspace$ ";
+      div.append(prompt, text);
+    } else {
+      div.textContent = text;
+    }
+    return div;
+  }));
+  const pipeline = document.getElementById("pipeline");
+  pipeline.replaceChildren(...STAGES.flatMap(([key, name, detail], i) => {
+    const box = document.createElement("div");
+    box.className = "box" + (state.failed === key ? " fail" : state.active.includes(key) ? " on" : "");
+    const label = document.createElement("b");
+    label.textContent = name;
+    box.append(label, detail);
+    if (i === STAGES.length - 1) return [box];
+    const arrow = document.createElement("div");
+    arrow.className = "arrow";
+    arrow.textContent = "\u2193";
+    return [box, arrow];
+  }));
+  return term.scrollHeight <= term.clientHeight;
+};
+</script>
+</body>
+</html>
