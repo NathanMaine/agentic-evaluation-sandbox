@@ -1,0 +1,70 @@
+# Audit and Remediation Plan
+
+Audit date: 2026-12-23. Baseline commit: `2942e04`.
+
+## 1. Platform Intent and Definition of Good and Successful Completion
+
+**Intent** (from `README.md`, `SPEC.md`, `scenarios/README.md`, `memory/constitution.md`): a CLI and small Python API that runs a scenario file (roles plus steps) through Doer/Judge roles and leaves machine-readable, auditable evidence. Priorities stated by the repo: evaluation clarity, transparency, reproducibility.
+
+**Primary workflow:** `aes run --scenario <file> --out <dir> [--run-id <id>]` -> `cli.main` -> `loader.load_scenario` -> `runner.simulate_run` -> `evidence.write_run_artifacts` -> `<out>/runs/<run_id>.json` plus one line appended to `<out>/evidence.jsonl`.
+
+**What exists today:** the Doer and Judge are deterministic stubs. No agent is called and nothing is evaluated.
+
+A run completes well and successfully only if all of the following hold.
+
+| Dimension | Falsifiable criterion |
+|---|---|
+| a. Outcome | A valid scenario yields exit 0, exactly one new run record and one new evidence line that refer to each other. The artifacts state truthfully what was and was not evaluated. |
+| b. Failure semantics | Invalid input or an I/O failure yields a nonzero exit, a one-line readable message on stderr, and no partial artifacts. A failed run can be retried with the same run id. |
+| c. Data and security | Scenario content is type-checked before use. No input can write outside `<out>`. Recorded evidence is never overwritten, and later edits to it are detectable. |
+| d. Operational verification | A deterministic command (`pytest`, plus an evidence verification command) proves the above from a clean checkout. |
+
+## 2. Baseline Health (before any change)
+
+| Check | Command | Result |
+|---|---|---|
+| Tests, Python 3.12.8 | `pytest -q -p no:cacheprovider` | 1 passed |
+| Tests, CI parity, Python 3.11.17, clean `pip install -e ".[dev]"` | `pytest -q` | 1 passed |
+| Lint (not in CI, ruff 0.15.2 defaults) | `ruff check src tests` | 1 error: F401 unused `typing.Tuple` at `src/aes/runner.py:5` |
+| Types (not in CI, mypy 1.20.1 defaults) | `mypy src` | no issues, 7 source files |
+| Root Makefile | `make test` | fails: delegates to a parent Makefile that does not exist |
+
+## 3. Prioritized Findings
+
+Line numbers refer to the baseline commit. Every row marked "reproduced" was observed by running the code.
+
+| ID | Sev | Status | Category | Location | Gap / failure mode | Proposed fix | Verification |
+|---|---|---|---|---|---|---|---|
+| AES-01 | P0 | SELECTED | Silent no-op | `src/aes/runner.py:17`, `:26-31`, `:43`; `src/aes/loader.py:35-36`; `scenarios/README.md:68`; `DEPLOY.md:16-21` | Every run records `success: true`. `adversary_action`, `success_signal`, `trajectory`, `satisfaction_criteria` and `evaluation.min_satisfaction_score` are silently dropped, so a "compliance audit" that evaluated nothing reads as passed. Docs promise satisfaction scores. | Keep the contract. Add `evaluated: false`, `ignored_fields`, `notes`, and a stderr warning. Correct the false doc claims. | New tests on run record, evidence line, stderr |
+| AES-02 | P1 | SELECTED | Security, data integrity | `src/aes/evidence.py:18-19`; `src/aes/runner.py:12`; `src/aes/cli.py:19` | Reproduced: `--run-id ../../escaped` writes outside `--out`. Reusing a run id overwrites the run record while the "append-only" log keeps both entries. An empty id is silently replaced by a UUID. | Allow-list run id characters; create the record exclusively; remove it if the evidence append fails. | Tests for traversal, reuse, empty id, retry |
+| AES-03 | P1 | SELECTED | Unvalidated contract | `src/aes/loader.py:16`, `:28-36` | Reproduced: `steps: [{}]`, `goal: null` (recorded as the string "None") and duplicate step ids all "succeed". Wrong types raise `AttributeError`. Reading without an encoding crashes the shipped scenarios under a non-UTF-8 locale. | Validate types, require non-empty goals and unique step ids, read as UTF-8. | Parametrized loader tests; shipped-scenario test |
+| AES-04 | P1 | SELECTED | Failure semantics | `src/aes/cli.py:27-33` | Reproduced: missing file, bad YAML, empty file and unusable `--out` all print Python tracebacks. | Catch expected errors at the CLI boundary: one line on stderr, exit 2. | CLI tests for each case |
+| AES-05 | P1 | SELECTED | Intent vs. implementation | `src/aes/evidence.py:21-29`; `scenarios/README.md:25`, `:69`; `DEPLOY.md:55` | Documented "integrity hashes" and "tamper-evident" trail do not exist. Any line or run record can be edited undetected. | SHA-256 hash chain (stdlib) over evidence lines and run records, append lock, `aes verify`. | Tamper, delete, legacy-log and concurrency tests |
+| AES-06 | P2 | DEFERRED | Broken tooling | `Makefile:1-15` | Reproduced: every target fails in a standalone clone. | Self-contained targets, or delete the file. | `make test` |
+| AES-07 | P2 | DEFERRED | Broken docs | `DEPLOY.md:46` | Reproduced: `json.tool` on concatenated JSONL fails with `Extra data`. | Use `python3 -m json.tool --json-lines`. | Run the demo script |
+| AES-08 | P2 | DEFERRED | Intent gap | `README.md:22`, `:298-304`; `PLAN.md:4`; `TASKS.md:6` | No scoring, aggregation, regression comparison or reports exist, although the roadmap marks all phases done. | Product decision (OD-2). | n/a |
+| AES-09 | P2 | DEFERRED | Intent gap | `README.md:163-188` | ADK integration is documented, but no ADK code is in this repo and the example body is `# ... implementation`. | Add the code or label it as external. | n/a |
+| AES-10 | P2 | DEFERRED | Verification blind spot | `.github/workflows/ci.yml:14-20`; `pyproject.toml:10` | CI runs only pytest on 3.11. No lint or type gate; the declared 3.10 floor is untested. | Add ruff, mypy and a version matrix. | CI run |
+| AES-11 | P3 | DEFERRED | Doc drift | `README.md:85-98` | Example run record does not match the real format. | Regenerate the example. | Diff against real output |
+| AES-12 | P3 | DEFERRED | Dead code | `src/aes/loader.py:9-20` | PyYAML is a required dependency, so the optional-import fallback is unreachable. | Import it directly. | pytest |
+| AES-13 | P3 | DEFERRED | Crash safety | `src/aes/evidence.py:19` | A process killed mid-write can leave a truncated run record. | Temp file plus atomic rename that still refuses to overwrite. | Fault injection test |
+| AES-14 | P3 | DEFERRED | Scaffolding | `.specify/memory/constitution.md` | Unfilled template sits beside the real `memory/constitution.md`. | Fill or remove. | n/a |
+
+## 4. Selected Remediation Batch
+
+Order: AES-02, AES-03, AES-04, AES-01, AES-05. Input boundaries are fixed first so that later tests sit on a safe base.
+
+**Execution plan**
+- **Data flow:** unchanged: CLI -> loader -> runner -> evidence writer. One new read path: `aes verify --out <dir>`.
+- **Contract changes:** additive only for field names. Intentional behavior changes: reusing a run id and loading an invalid scenario now fail instead of passing silently.
+- **Zero-dependency check:** standard library only (`hashlib`, `re`, `fcntl`).
+- **Affected files:** `src/aes/{loader,runner,evidence,cli,models}.py`, `tests/`, `README.md`, `DEPLOY.md`, `scenarios/README.md`.
+- **Rollback:** each item is its own local commit on `fix/audit-remediation`.
+
+### Deferred backlog
+AES-06 to AES-14 above.
+
+### Open product decisions
+- **OD-1:** Should an unevaluated stub run report `success: true` at all? Changing it to `false` or `null` breaks the documented record contract (`README.md:85-98`, `:282-294`) and `tests/test_aes_cli.py:28`, so it is not changed here.
+- **OD-2:** Build a real Judge (with adversary execution and satisfaction scoring), or describe this repo as the harness skeleton and point to the external implementation? `README.md:302-304` cites another repository that was not verified in this audit.
+- **OD-3:** Should evidence be signed, HMAC-keyed, or have its head hash anchored externally? An unkeyed chain cannot stop someone with write access from recomputing it.
