@@ -10,7 +10,8 @@ from .models import Role, Scenario, Step
 
 
 def _duplicate(key: str) -> ValueError:
-    return ValueError(f"duplicate key '{key}': only one of its values would be kept")
+    hint = "; to merge several mappings use '<<: [*a, *b]'" if key == "<<" else ""
+    return ValueError(f"duplicate key '{key}': only one of its values would be kept{hint}")
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -26,7 +27,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
             self._checked.add(node)
             seen: set = set()
             for key, _ in node.value:
-                if not isinstance(key, yaml.ScalarNode) or key.tag == "tag:yaml.org,2002:merge":
+                if not isinstance(key, yaml.ScalarNode):
                     continue
                 if (key.tag, key.value) in seen:
                     raise _duplicate(key.value)
