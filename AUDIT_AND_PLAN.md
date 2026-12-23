@@ -40,8 +40,8 @@ Line numbers refer to the baseline commit. Every row marked "reproduced" was obs
 | AES-03 | P1 | COMPLETED: `-k 'invalid_scenario or shipped or encoding'` | Unvalidated contract | `src/aes/loader.py:16`, `:28-36` | Reproduced: `steps: [{}]`, `goal: null` (recorded as the string "None") and duplicate step ids all "succeed". Wrong types raise `AttributeError`. Reading without an encoding crashes the shipped scenarios under a non-UTF-8 locale. | Validate types, require non-empty goals and unique step ids, read as UTF-8. | Parametrized loader tests; shipped-scenario test |
 | AES-04 | P1 | COMPLETED: `-k 'cli_reports or parser_failures'` | Failure semantics | `src/aes/cli.py:27-33` | Reproduced: missing file, bad YAML, empty file and unusable `--out` all print Python tracebacks. | Catch expected errors at the CLI boundary: one line on stderr, exit 2. | CLI tests for each case |
 | AES-05 | P1 | COMPLETED: `-k 'verify or chain or partially or truncated or legacy or head or rolls'` | Intent vs. implementation | `src/aes/evidence.py:21-29`; `scenarios/README.md:25`, `:69`; `DEPLOY.md:55` | Documented "integrity hashes" and "tamper-evident" trail do not exist. Any line or run record can be edited undetected. | SHA-256 hash chain (stdlib) over evidence lines and run records, append lock, `aes verify`. | Tamper, delete, legacy-log and concurrency tests |
-| AES-06 | P2 | DEFERRED | Broken tooling | `Makefile:1-15` | Reproduced: every target fails in a standalone clone. | Self-contained targets, or delete the file. | `make test` |
-| AES-07 | P2 | DEFERRED | Broken docs | `DEPLOY.md:46` | Reproduced: `json.tool` on concatenated JSONL fails with `Extra data`. | Use `python3 -m json.tool --json-lines`. | Run the demo script |
+| AES-06 | P2 | COMPLETED: `-k make_targets` | Broken tooling | `Makefile:1-15` | Reproduced: every target fails in a standalone clone. | Self-contained targets, or delete the file. | `make test` |
+| AES-07 | P2 | COMPLETED: `-k deploy_demo` | Broken docs | `DEPLOY.md:46` | Reproduced: `json.tool` on concatenated JSONL fails with `Extra data`. | Use `python3 -m json.tool --json-lines`. | Run the demo script |
 | AES-08 | P2 | DEFERRED | Intent gap | `README.md:22`, `:298-304`; `PLAN.md:4`; `TASKS.md:6` | No scoring, aggregation, regression comparison or reports exist, although the roadmap marks all phases done. | Product decision (OD-2). | n/a |
 | AES-09 | P2 | DEFERRED | Intent gap | `README.md:163-188` | ADK integration is documented, but no ADK code is in this repo and the example body is `# ... implementation`. | Add the code or label it as external. | n/a |
 | AES-10 | P2 | DEFERRED | Verification blind spot | `.github/workflows/ci.yml:14-20`; `pyproject.toml:10` | CI runs only pytest on 3.11. No lint or type gate; the declared 3.10 floor is untested. | Add ruff, mypy and a version matrix. | CI run |
@@ -63,7 +63,7 @@ Order: AES-02, AES-03, AES-04, AES-01, AES-05. Input boundaries are fixed first 
 - **Rollback:** each item is its own local commit on `fix/audit-remediation`.
 
 ### Deferred backlog
-AES-06 to AES-15 above.
+AES-08 to AES-15 above.
 
 ### Open product decisions
 - **OD-1:** Should an unevaluated stub run report `success: true` at all? Changing it to `false` or `null` breaks the documented record contract (`README.md:85-98`, `:282-294`) and `tests/test_aes_cli.py:28`, so it is not changed here.
@@ -108,4 +108,7 @@ All runs were on macOS. GitHub Actions has not run because nothing was pushed.
 - The chain is unkeyed. Someone with write access can recompute it, and can drop the newest entry together with its record. Only a head hash saved elsewhere (`--expect-head`) catches this.
 - No writer lock on Windows. Network filesystems with unreliable `flock` are untested.
 - An older `aes` appending to a chained log makes `verify` fail from that line on.
-- `DEPLOY.md` demo pipeline (AES-07) and `make` targets (AES-06) are still broken.
+
+## 7. Follow-up: AES-06 and AES-07
+
+Requested after the first handoff. `Makefile` is now self-contained (`venv`, `install`, `test`, `run`, using a local `.venv`), and the `DEPLOY.md` demo uses `json.tool --json-lines`. Regression tests are in `tests/test_repo_tooling.py`. The suite went from 70 to 72 tests. `make test` and `make run` were also run for real in a fresh copy of the repo.

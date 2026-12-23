@@ -41,7 +41,7 @@ do
 done
 
 echo "=== EVIDENCE AUDIT TRAIL ==="
-cat out/demo/*/evidence.jsonl | python3 -m json.tool | head -60
+cat out/demo/*/evidence.jsonl | python3 -m json.tool --json-lines | head -60
 ```
 
 ## What to show in the demo
