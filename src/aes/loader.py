@@ -15,7 +15,10 @@ except ImportError:  # pragma: no cover - optional dependency
 def _read_structured_file(path: Path) -> Dict[str, Any]:
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() in {".yaml", ".yml"} and yaml is not None:
-        return yaml.safe_load(text)  # pragma: no cover - exercised when PyYAML present
+        try:
+            return yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"not valid YAML: {exc}") from exc
     # Fallback to JSON for both .json and simple YAML-as-JSON cases
     return json.loads(text)
 

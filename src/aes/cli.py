@@ -25,9 +25,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "run":
-        scenario = load_scenario(args.scenario)
-        run_record = simulate_run(scenario, run_id=args.run_id)
-        run_path, evidence_path = write_run_artifacts(run_record, args.out)
+        try:
+            scenario = load_scenario(args.scenario)
+            run_record = simulate_run(scenario, run_id=args.run_id)
+            run_path, evidence_path = write_run_artifacts(run_record, args.out)
+        except (OSError, ValueError) as exc:
+            # Expected operator errors get one readable line; real bugs still raise.
+            print(f"aes: error: {' '.join(str(exc).split())}", file=sys.stderr)
+            return 2
         print(f"Run saved to {run_path}")
         print(f"Evidence appended to {evidence_path}")
         return 0

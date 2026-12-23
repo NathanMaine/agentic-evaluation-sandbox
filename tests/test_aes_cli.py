@@ -121,3 +121,46 @@ def test_run_does_not_depend_on_the_platform_default_encoding(tmp_path):
     assert result.returncode == 0, result.stderr
     record = json.loads((tmp_path / "out" / "runs" / "enc.json").read_text(encoding="utf-8"))
     assert record["scenario_title"] == "caf\u00e9 \u2014 audit"
+
+
+GOOD = "steps: [{id: a, goal: g}]"
+
+
+@pytest.mark.parametrize(
+    "body, extra_args, message",
+    [
+        (None, [], "No such file"),
+        ("id: [oops", [], "not valid YAML"),
+        ("", [], "JSON/YAML object"),
+        ("steps: [{}]", [], "steps[1].goal"),
+        (GOOD, ["--run-id", "../x"], "invalid run id"),
+    ],
+    ids=["missing-file", "bad-yaml", "empty-file", "invalid-step", "bad-run-id"],
+)
+def test_cli_reports_expected_errors_in_one_line(tmp_path, capsys, body, extra_args, message):
+    scenario = tmp_path / "s.yaml"
+    if body is not None:
+        scenario.write_text(body, encoding="utf-8")
+    out_dir = tmp_path / "out"
+
+    exit_code = main(["run", "--scenario", str(scenario), "--out", str(out_dir), *extra_args])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("aes: error: ")
+    assert captured.err.count("\n") == 1
+    assert message in captured.err
+    assert not out_dir.exists()
+
+
+def test_cli_reports_unusable_output_directory(tmp_path, capsys):
+    scenario = tmp_path / "s.yaml"
+    scenario.write_text(GOOD, encoding="utf-8")
+    (tmp_path / "out").write_text("a file, not a directory", encoding="utf-8")
+
+    exit_code = main(["run", "--scenario", str(scenario), "--out", str(tmp_path / "out")])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert err.startswith("aes: error: ") and err.count("\n") == 1
