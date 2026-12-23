@@ -251,7 +251,7 @@ aes run --scenario scenarios/example.yaml --out out/
 aes run --scenario scenarios/enterprise-ai-audit.yaml --out out/ --run-id my-test-001
 ```
 
-Run ids use letters, digits, `.`, `_` and `-`. A run id can be used once per output directory; recorded evidence is never overwritten. Every step needs a non-empty text `goal` (quote numbers). Step ids must be unique; a missing id becomes `step-<n>`. Invalid input exits with code 2.
+Run ids use letters, digits, `.`, `_` and `-`. A run id can be used once per output directory; recorded evidence is never overwritten. Every step needs a non-empty text `goal` (quote numbers). Step ids must be unique; a missing id becomes `step-<n>`. A key may not repeat within a mapping (YAML `<<` merges may still be overridden). `run` refuses to append to a damaged log. Invalid input exits with code 2.
 
 Each line of `evidence.jsonl` is chained with SHA-256 to the previous line and to its run record. The chain has no secret key, so someone who can rewrite the whole directory can recompute it. To guard against that, save the head hash printed by `aes verify` somewhere else and later pass it to `aes verify --expect-head <hash>`. If a run is killed between writing its record and its log line, verify names the orphaned record; inspect it and move it out of `runs/`. Writer locking uses `fcntl`, so concurrent runs into one directory are not protected on Windows.
 
