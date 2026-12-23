@@ -33,21 +33,21 @@ The findings behind these changes, with their tests and remaining backlog, are i
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph input["Untrusted input"]
         S["Scenario file<br/>YAML or JSON"]
         R["--run-id"]
     end
-    subgraph aes["aes process"]
+    subgraph run["aes run"]
         L["Loader<br/>loader.py"]
         N["Runner<br/>runner.py (stub)"]
         E["Evidence writer<br/>evidence.py"]
-        V["Verifier<br/>aes verify"]
     end
     subgraph out["Output directory"]
         J["runs/&lt;run_id&gt;.json"]
         G["evidence.jsonl"]
     end
+    V["Verifier<br/>aes verify"]
     S --> L
     L -->|validated Scenario| N
     R --> N
