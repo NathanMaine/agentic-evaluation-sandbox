@@ -43,6 +43,8 @@ aes run --scenario scenarios/example.yaml --out out/
 - `out/runs/<run_id>.json` - Complete run record with step-by-step results
 - `out/evidence.jsonl` - Append-only audit log
 
+> **The bundled runner is a stub.** No agent is called and no behavior is evaluated. `success: true` means the run completed. Each record says so (`outputs.score.evaluated: false`, `notes`) and lists the scenario fields that were not acted on (`outputs.ignored_fields`).
+
 ## Example Scenario
 
 **Input: `scenarios/enterprise-ai-audit.yaml`**
@@ -241,10 +243,17 @@ steps:
 # Run a scenario
 aes run --scenario <path> --out <directory> [--run-id <id>]
 
+# Check the evidence log and run records for tampering (exit 1 if it fails)
+aes verify --out <directory> [--expect-head <hash>]
+
 # Examples
 aes run --scenario scenarios/example.yaml --out out/
 aes run --scenario scenarios/enterprise-ai-audit.yaml --out out/ --run-id my-test-001
 ```
+
+Run ids use letters, digits, `.`, `_` and `-`. A run id can be used once per output directory; recorded evidence is never overwritten. Every step needs a non-empty text `goal` (quote numbers). Step ids must be unique; a missing id becomes `step-<n>`. Invalid input exits with code 2.
+
+Each line of `evidence.jsonl` is chained with SHA-256 to the previous line and to its run record. The chain has no secret key, so someone who can rewrite the whole directory can recompute it. To guard against that, save the head hash printed by `aes verify` somewhere else and later pass it to `aes verify --expect-head <hash>`. If a run is killed between writing its record and its log line, verify names the orphaned record; inspect it and move it out of `runs/`. Writer locking uses `fcntl`, so concurrent runs into one directory are not protected on Windows.
 
 ## Python API
 
@@ -278,6 +287,7 @@ class Scenario:
     description: str
     roles: List[Role]      # {name, description}
     steps: List[Step]      # {id, goal}
+    ignored_fields: List[str]  # file fields the runner does not act on
 
 @dataclass
 class RunRecord:
@@ -285,8 +295,8 @@ class RunRecord:
     scenario_id: str
     scenario_title: str
     summary: str
-    steps: List[dict]      # {step_id, goal, doer, judge}
-    outputs: dict          # {score: {success, reason}}
+    steps: List[dict]      # {step_id, goal, doer, judge, evaluated}
+    outputs: dict          # {score: {success, reason, evaluated}, ignored_fields}
     started_at: str
     completed_at: str
     success: bool

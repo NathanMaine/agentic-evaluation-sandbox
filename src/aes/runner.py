@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Tuple
 
 from .models import RunRecord, Scenario
 
 
 def simulate_run(scenario: Scenario, run_id: str | None = None) -> RunRecord:
     started_at = datetime.now(timezone.utc)
-    generated_run_id = run_id or str(uuid.uuid4())
+    generated_run_id = run_id if run_id is not None else str(uuid.uuid4())
 
     events = []
     for step in scenario.steps:
@@ -20,6 +19,7 @@ def simulate_run(scenario: Scenario, run_id: str | None = None) -> RunRecord:
             "goal": step.goal,
             "doer": doer_action,
             "judge": judge_action,
+            "evaluated": False,
         })
 
     summary = f"Executed {len(events)} steps with stubbed Doer/Judge"
@@ -27,7 +27,9 @@ def simulate_run(scenario: Scenario, run_id: str | None = None) -> RunRecord:
         "score": {
             "success": True,
             "reason": "deterministic stub",
-        }
+            "evaluated": False,
+        },
+        "ignored_fields": list(scenario.ignored_fields),
     }
 
     completed_at = datetime.now(timezone.utc)
@@ -41,5 +43,8 @@ def simulate_run(scenario: Scenario, run_id: str | None = None) -> RunRecord:
         started_at=started_at.isoformat(),
         completed_at=completed_at.isoformat(),
         success=True,
-        notes=None,
+        notes=(
+            "Stub run: no agent was executed and nothing was evaluated. "
+            "success=true means the run completed, not that any behavior passed."
+        ),
     )

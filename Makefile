@@ -1,15 +1,23 @@
-ROOT_DIR := $(abspath $(CURDIR)/..)
+PYTHON ?= python3
+VENV ?= .venv
+STAMP := $(VENV)/.installed
 
 .PHONY: venv install test run
 
-venv:
-	$(MAKE) -C $(ROOT_DIR) venv
+venv: $(VENV)/bin/python
 
-install:
-	$(MAKE) -C $(ROOT_DIR) install
+install: $(STAMP)
 
-test:
-	$(MAKE) -C $(ROOT_DIR) test
+$(VENV)/bin/python:
+	$(PYTHON) -m venv $(VENV)
 
-run:
-	$(MAKE) -C $(ROOT_DIR) run-aes
+# Reinstall only when the dependency manifest changes.
+$(STAMP): pyproject.toml | $(VENV)/bin/python
+	$(VENV)/bin/python -m pip install -e ".[dev]"
+	touch $(STAMP)
+
+test: install
+	$(VENV)/bin/python -m pytest -q
+
+run: install
+	$(VENV)/bin/aes run --scenario scenarios/example.yaml --out out

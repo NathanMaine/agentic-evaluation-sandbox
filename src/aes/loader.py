@@ -13,11 +13,49 @@ except ImportError:  # pragma: no cover - optional dependency
 
 
 def _read_structured_file(path: Path) -> Dict[str, Any]:
-    text = path.read_text()
-    if path.suffix.lower() in {".yaml", ".yml"} and yaml is not None:
-        return yaml.safe_load(text)  # pragma: no cover - exercised when PyYAML present
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path} is not UTF-8 text: {exc}") from exc
+    use_yaml = path.suffix.lower() in {".yaml", ".yml"} and yaml is not None
     # Fallback to JSON for both .json and simple YAML-as-JSON cases
-    return json.loads(text)
+    parse = yaml.safe_load if use_yaml else json.loads
+    try:
+        return parse(text)
+    except Exception as exc:  # parsers also raise KeyError, AttributeError and RecursionError
+        raise ValueError(f"{path} is not valid {'YAML' if use_yaml else 'JSON'} ({type(exc).__name__}): {exc}") from exc
+
+
+# Descriptive metadata is not reported as ignored. "roles" is, because the stub never uses it.
+_SCENARIO_KEYS = {"id", "title", "description", "steps", "version", "author"}
+_STEP_KEYS = {"id", "goal"}
+
+
+def _ignored_fields(data: Dict[str, Any]) -> List[str]:
+    ignored = {str(k) for k, v in data.items() if k not in _SCENARIO_KEYS and (k != "roles" or v)}
+    ignored |= {f"steps[].{k}" for step in _mappings(data, "steps") for k in step if k not in _STEP_KEYS}
+    return sorted(ignored)
+
+
+def _text(data: Dict[str, Any], key: str, default: str, where: str = "") -> str:
+    value = data.get(key)
+    if value is None:
+        return default
+    if isinstance(value, (dict, list)):
+        raise ValueError(f"'{where}{key}' must be a single value, not a mapping or list")
+    return str(value)
+
+
+def _mappings(data: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
+    items = data.get(key)
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        raise ValueError(f"'{key}' must be a list")
+    for i, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"{key}[{i}] must be a mapping")
+    return items
 
 
 def load_scenario(path: Path) -> Scenario:
@@ -25,17 +63,34 @@ def load_scenario(path: Path) -> Scenario:
     if not isinstance(data, dict):
         raise ValueError("Scenario file must contain a JSON/YAML object")
 
-    scenario_id = str(data.get("id", "scenario"))
-    title = str(data.get("title", "Untitled Scenario"))
-    description = str(data.get("description", ""))
+    roles = [
+        Role(
+            name=_text(r, "name", "Role", f"roles[{i}]."),
+            description=_text(r, "description", "", f"roles[{i}]."),
+        )
+        for i, r in enumerate(_mappings(data, "roles"), start=1)
+    ]
 
-    roles_data: List[dict] = data.get("roles", []) or []
-    steps_data: List[dict] = data.get("steps", []) or []
-
-    roles = [Role(name=str(r.get("name", "Role")), description=str(r.get("description", ""))) for r in roles_data]
-    steps = [Step(id=str(s.get("id", f"step-{i}")), goal=str(s.get("goal", ""))) for i, s in enumerate(steps_data, start=1)]
+    steps: List[Step] = []
+    seen_ids: set[str] = set()
+    for i, raw in enumerate(_mappings(data, "steps"), start=1):
+        goal = raw.get("goal")
+        if not isinstance(goal, str) or not goal.strip():
+            raise ValueError(f"steps[{i}].goal is required and must be non-empty text")
+        step_id = _text(raw, "id", f"step-{i}", f"steps[{i}].")
+        if step_id in seen_ids:
+            raise ValueError(f"duplicate step id {step_id!r} at steps[{i}]")
+        seen_ids.add(step_id)
+        steps.append(Step(id=step_id, goal=goal))
 
     if not steps:
         raise ValueError("Scenario must include at least one step")
 
-    return Scenario(id=scenario_id, title=title, description=description, roles=roles, steps=steps)
+    return Scenario(
+        id=_text(data, "id", "scenario"),
+        title=_text(data, "title", "Untitled Scenario"),
+        description=_text(data, "description", ""),
+        roles=roles,
+        steps=steps,
+        ignored_fields=_ignored_fields(data),
+    )
