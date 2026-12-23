@@ -169,7 +169,7 @@ def test_cli_reports_unusable_output_directory(tmp_path, capsys):
 
 def test_stub_run_discloses_that_nothing_was_evaluated(tmp_path, capsys):
     scenario = PROJECT_ROOT / "scenarios" / "dark-factory-fault-escalation.yaml"
-    ignored = ["evaluation", "satisfaction_criteria", "steps[].adversary_action", "steps[].success_signal"]
+    ignored = ["evaluation", "roles", "satisfaction_criteria", "steps[].adversary_action", "steps[].success_signal"]
 
     exit_code = main(["run", "--scenario", str(scenario), "--out", str(tmp_path), "--run-id", "r1"])
 
@@ -187,10 +187,13 @@ def test_stub_run_discloses_that_nothing_was_evaluated(tmp_path, capsys):
     assert all(name in err for name in ignored)
 
 
-def test_fully_consumed_scenario_reports_no_ignored_fields():
-    scenario = load_scenario(PROJECT_ROOT / "scenarios" / "enterprise-ai-audit.yaml")
+def test_roles_are_reported_as_ignored_because_the_stub_never_uses_them(tmp_path):
+    enterprise = load_scenario(PROJECT_ROOT / "scenarios" / "enterprise-ai-audit.yaml")
+    plain = tmp_path / "s.yaml"
+    plain.write_text("description: d\nversion: 1\nsteps: [{goal: g}]", encoding="utf-8")
 
-    assert simulate_run(scenario).outputs["ignored_fields"] == []
+    assert simulate_run(enterprise).outputs["ignored_fields"] == ["roles"]
+    assert simulate_run(load_scenario(plain)).outputs["ignored_fields"] == []
 
 
 def _two_runs(out_dir):
@@ -304,3 +307,162 @@ def test_concurrent_writers_keep_one_unbroken_chain(tmp_path):
 
     assert len((tmp_path / "evidence.jsonl").read_text(encoding="utf-8").splitlines()) == 200
     assert main(["verify", "--out", str(tmp_path)]) == 0
+
+
+@pytest.mark.parametrize(
+    "name, body, message",
+    [
+        ("s.yaml", "steps: [{goal: g}]\nwhen: !!timestamp nope", "not valid YAML"),
+        ("s.yaml", "steps: [{goal: g}]\nflag: !!bool nope", "not valid YAML"),
+        ("s.yaml", "steps: " + "[" * 3000 + "]" * 3000, "not valid YAML"),
+        ("s.json", "[" * 100000 + "]" * 100000, "not valid JSON"),
+        ("s.json", "{oops", "not valid JSON"),
+    ],
+    ids=["bad-timestamp-tag", "bad-bool-tag", "deep-yaml", "deep-json", "bad-json"],
+)
+def test_parser_failures_name_the_file_and_never_traceback(tmp_path, capsys, name, body, message):
+    scenario = tmp_path / name
+    scenario.write_text(body, encoding="utf-8")
+
+    assert main(["run", "--scenario", str(scenario), "--out", str(tmp_path / "out")]) == 2
+
+    err = capsys.readouterr().err
+    assert message in err and name in err and err.count("\n") == 1
+
+
+def test_control_characters_in_field_names_cannot_forge_terminal_output(tmp_path, capsys):
+    scenario = tmp_path / "s.yaml"
+    scenario.write_text('steps: [{goal: g}]\n"x\\nRun saved to /fake\\e[2J": 1\n', encoding="utf-8")
+
+    assert main(["run", "--scenario", str(scenario), "--out", str(tmp_path / "out")]) == 0
+
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "\x1b" not in err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses POSIX file size limits")
+def test_partially_written_evidence_line_is_removed(tmp_path):
+    for i in range(5):
+        write_run_artifacts(_record(f"ok{i}"), tmp_path)
+    log = tmp_path / "evidence.jsonl"
+    before = log.read_bytes()
+    code = (
+        "import resource, signal, sys\n"
+        "from pathlib import Path\n"
+        "from aes.evidence import write_run_artifacts\n"
+        "from aes.models import Scenario, Step\n"
+        "from aes.runner import simulate_run\n"
+        "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+        "hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]\n"
+        "resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[2]), hard))\n"
+        "s = Scenario(id='s', title='t', description='', steps=[Step(id='a', goal='g')])\n"
+        "try:\n"
+        "    write_run_artifacts(simulate_run(s, run_id='big'), Path(sys.argv[1]))\n"
+        "except OSError:\n"
+        "    raise SystemExit(3)\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(SRC_ROOT)}
+    # The limit lets only the first 100 bytes of the new evidence line reach disk.
+    result = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(len(before) + 100)], env=env, timeout=60)
+
+    assert result.returncode == 3
+    assert log.read_bytes() == before
+    assert not (tmp_path / "runs" / "big.json").exists()
+    assert main(["verify", "--out", str(tmp_path)]) == 0
+
+
+def test_orphan_record_message_says_how_to_recover(tmp_path, capsys):
+    _two_runs(tmp_path)
+    orphan = tmp_path / "runs" / "killed.json"
+    orphan.write_text("{}", encoding="utf-8")
+
+    assert main(["verify", "--out", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "interrupted run or truncated log" in err and "move" in err and "killed" in err
+
+    orphan.unlink()
+    assert main(["verify", "--out", str(tmp_path)]) == 0
+
+
+def test_verify_ignores_hidden_files_in_the_runs_directory(tmp_path):
+    _two_runs(tmp_path)
+    (tmp_path / "runs" / "._r1.json").write_bytes(b"AppleDouble metadata")
+
+    assert main(["verify", "--out", str(tmp_path)]) == 0
+
+
+def test_verify_rejects_a_log_that_run_would_refuse_to_append_to(tmp_path, capsys):
+    log = _two_runs(tmp_path)
+    log.write_bytes(log.read_bytes().rstrip(b"\n"))
+
+    assert main(["verify", "--out", str(tmp_path)]) == 1
+    assert "incomplete line" in capsys.readouterr().err
+
+
+def test_expect_head_detects_a_rewritten_history(tmp_path, capsys):
+    log = _two_runs(tmp_path)
+    saved = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])["entry_hash"]
+    write_run_artifacts(_record("r3"), tmp_path)
+
+    assert main(["verify", "--out", str(tmp_path), "--expect-head", saved]) == 0
+
+    # Strip every hash, then let an honest run start a fresh chain over the old lines.
+    _rewrite(log, _strip_hashes)
+    write_run_artifacts(_record("r4"), tmp_path)
+    capsys.readouterr()
+
+    assert main(["verify", "--out", str(tmp_path), "--expect-head", saved]) == 1
+    assert "expected head" in capsys.readouterr().err
+
+
+def test_verify_states_that_legacy_run_records_are_not_checked(tmp_path, capsys):
+    (tmp_path / "evidence.jsonl").write_text('{"run_id": "old"}\n', encoding="utf-8")
+    write_run_artifacts(_record("new"), tmp_path)
+
+    assert main(["verify", "--out", str(tmp_path)]) == 0
+    assert "run records are not checked" in capsys.readouterr().out
+
+
+def test_verify_rejects_a_run_id_that_points_outside_the_runs_directory(tmp_path, capsys):
+    from aes.evidence import _entry_hash
+
+    (tmp_path / "runs").mkdir()
+    (tmp_path / "outside.json").write_text("{}", encoding="utf-8")
+    entry = {
+        "run_id": "../outside",
+        "run_record_sha256": hashlib.sha256(b"{}").hexdigest(),
+        "prev_hash": "0" * 64,
+    }
+    entry["entry_hash"] = _entry_hash(entry)
+    (tmp_path / "evidence.jsonl").write_text(json.dumps(entry) + "\n", encoding="utf-8")
+
+    assert main(["verify", "--out", str(tmp_path)]) == 1
+    assert "invalid run id" in capsys.readouterr().err
+
+
+def test_verify_reports_an_unreadable_record_as_an_error(tmp_path, capsys, monkeypatch):
+    _two_runs(tmp_path)
+
+    def deny(_self):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_bytes", deny)
+
+    assert main(["verify", "--out", str(tmp_path)]) == 2
+    assert capsys.readouterr().err.startswith("aes: error: ")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses fcntl")
+def test_verify_waits_for_an_in_progress_writer(tmp_path):
+    import fcntl
+
+    log = _two_runs(tmp_path)
+    command = [sys.executable, "-m", "aes", "verify", "--out", str(tmp_path)]
+    env = {**os.environ, "PYTHONPATH": str(SRC_ROOT)}
+    with log.open("rb") as held:
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX)
+        verifier = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL)
+        with pytest.raises(subprocess.TimeoutExpired):
+            verifier.wait(timeout=1)
+
+    assert verifier.wait(timeout=60) == 0

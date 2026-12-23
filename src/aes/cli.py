@@ -20,6 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify_parser = subparsers.add_parser("verify", help="Check the evidence log and run records for tampering")
     verify_parser.add_argument("--out", default=Path("out"), type=Path, help="Output directory (default: out)")
+    verify_parser.add_argument("--expect-head", default=None, help="Head hash saved earlier; must still be in the chain")
     return parser
 
 
@@ -40,13 +41,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Evidence appended to {evidence_path}")
         warning = "aes: warning: stub run, no agent was evaluated; success=true only means the run completed."
         if scenario.ignored_fields:
-            warning += f" Ignored scenario fields: {', '.join(scenario.ignored_fields)}"
+            # Field names come from the file, so escape anything that could forge terminal output.
+            names = (name if name.isprintable() else repr(name) for name in scenario.ignored_fields)
+            warning += f" Ignored scenario fields: {', '.join(names)}"
         print(warning, file=sys.stderr)
         return 0
 
     if args.command == "verify":
         try:
-            chained, unhashed, head = verify_evidence(args.out)
+            chained, unhashed, head = verify_evidence(args.out, args.expect_head)
         except ValueError as exc:
             print(f"aes: verify failed: {' '.join(str(exc).split())}", file=sys.stderr)
             return 1
@@ -58,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         if unhashed:
             print(
                 f"Note: {unhashed} earlier {'entry' if unhashed == 1 else 'entries'} predate hashing "
-                "and are only protected from the first hashed entry onward"
+                "and their run records are not checked; the log lines are anchored from the first hashed entry"
             )
         return 0
 

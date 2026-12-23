@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, BinaryIO, Dict
@@ -66,6 +67,17 @@ def _lock(handle: BinaryIO, *, exclusive: bool) -> None:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
 
 
+def _append(log: BinaryIO, line: bytes, offset: int) -> None:
+    """Append `line` with no userspace buffer; on any failure cut the log back to `offset`."""
+    try:
+        remaining = memoryview(line)
+        while remaining:
+            remaining = remaining[os.write(log.fileno(), remaining):]
+    except BaseException:
+        os.ftruncate(log.fileno(), offset)
+        raise
+
+
 def ensure_out_dirs(out_dir: Path) -> tuple[Path, Path]:
     runs_dir = out_dir / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)
@@ -82,7 +94,8 @@ def write_run_artifacts(run: RunRecord, out_dir: Path) -> tuple[Path, Path]:
     with evidence_path.open("a+b") as log:
         _lock(log, exclusive=True)  # reading the tip and appending must be one step
         log.seek(0)
-        prev_hash = _chain_tip(log.read(), evidence_path)
+        existing = log.read()
+        prev_hash = _chain_tip(existing, evidence_path)
         try:
             run_file = run_path.open("xb")
         except FileExistsError:
@@ -104,8 +117,7 @@ def write_run_artifacts(run: RunRecord, out_dir: Path) -> tuple[Path, Path]:
                 "prev_hash": prev_hash,
             }
             entry["entry_hash"] = _entry_hash(entry)
-            log.write((json.dumps(entry) + "\n").encode("utf-8"))
-            log.flush()
+            _append(log, (json.dumps(entry) + "\n").encode("utf-8"), len(existing))
         except BaseException:
             # A record without its evidence line would block a retry with the same id.
             run_path.unlink(missing_ok=True)
@@ -114,10 +126,11 @@ def write_run_artifacts(run: RunRecord, out_dir: Path) -> tuple[Path, Path]:
     return run_path, evidence_path
 
 
-def verify_evidence(out_dir: Path) -> tuple[int, int, str]:
+def verify_evidence(out_dir: Path, expect_head: str | None = None) -> tuple[int, int, str]:
     """Check the log and run records; return (chained, unhashed, head_hash).
 
-    Raises ValueError at the first sign of tampering.
+    `expect_head` is a head hash saved from an earlier verify; it must still be in
+    the chain. Raises ValueError at the first sign of tampering.
     """
     evidence_path = out_dir / "evidence.jsonl"
     runs_dir = out_dir / "runs"
@@ -126,11 +139,15 @@ def verify_evidence(out_dir: Path) -> tuple[int, int, str]:
 
     with evidence_path.open("rb") as log:
         _lock(log, exclusive=False)  # do not read while a writer is mid-run
-        lines = log.read().splitlines(keepends=True)
+        content = log.read()
+        if content and not content.endswith(b"\n"):
+            raise ValueError(f"{evidence_path} ends with an incomplete line")
+        lines = content.splitlines(keepends=True)
         chained = unhashed = 0
         head = ""
         prefix = b""  # bytes written before the chain started
         referenced: set[str] = set()
+        chain_hashes: set[str] = set()
 
         for number, raw in enumerate(lines, start=1):
             where = f"{evidence_path} line {number}"
@@ -164,12 +181,20 @@ def verify_evidence(out_dir: Path) -> tuple[int, int, str]:
             if _sha256(record_path.read_bytes()) != entry.get("run_record_sha256"):
                 raise ValueError(f"{where}: run record {record_path} was changed")
             head = entry["entry_hash"]
+            chain_hashes.add(head)
             chained += 1
 
         if not chained:
             raise ValueError(f"{evidence_path} has no hash-chained entries, so nothing can be verified")
-        orphans = sorted({p.stem for p in runs_dir.glob("*.json")} - referenced)
+        if expect_head is not None and expect_head not in chain_hashes:
+            raise ValueError("expected head hash is not in the chain: history was rewritten or truncated")
+        # Valid run ids never start with "."; such files are OS metadata, not run records.
+        records = {p.stem for p in runs_dir.glob("*.json") if not p.name.startswith(".")}
+        orphans = sorted(records - referenced)
         if orphans:
-            raise ValueError(f"run records without an evidence line (log truncated?): {', '.join(orphans)}")
+            raise ValueError(
+                f"run records without an evidence line (interrupted run or truncated log): {', '.join(orphans)}. "
+                f"Inspect them, then move them out of {runs_dir}"
+            )
 
     return chained, unhashed, head

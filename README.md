@@ -244,16 +244,16 @@ steps:
 aes run --scenario <path> --out <directory> [--run-id <id>]
 
 # Check the evidence log and run records for tampering (exit 1 if it fails)
-aes verify --out <directory>
+aes verify --out <directory> [--expect-head <hash>]
 
 # Examples
 aes run --scenario scenarios/example.yaml --out out/
 aes run --scenario scenarios/enterprise-ai-audit.yaml --out out/ --run-id my-test-001
 ```
 
-Run ids use letters, digits, `.`, `_` and `-`. A run id can be used once per output directory; recorded evidence is never overwritten. Every step needs a unique `id` and a non-empty `goal`. Invalid input exits with code 2.
+Run ids use letters, digits, `.`, `_` and `-`. A run id can be used once per output directory; recorded evidence is never overwritten. Every step needs a non-empty text `goal` (quote numbers). Step ids must be unique; a missing id becomes `step-<n>`. Invalid input exits with code 2.
 
-Each line of `evidence.jsonl` is chained with SHA-256 to the previous line and to its run record. The chain has no secret key, so someone who can rewrite the whole directory can recompute it. To guard against that, record the head hash printed by `aes verify` somewhere else and compare it later. Writer locking uses `fcntl`, so concurrent runs into one directory are not protected on Windows.
+Each line of `evidence.jsonl` is chained with SHA-256 to the previous line and to its run record. The chain has no secret key, so someone who can rewrite the whole directory can recompute it. To guard against that, save the head hash printed by `aes verify` somewhere else and later pass it to `aes verify --expect-head <hash>`. If a run is killed between writing its record and its log line, verify names the orphaned record; inspect it and move it out of `runs/`. Writer locking uses `fcntl`, so concurrent runs into one directory are not protected on Windows.
 
 ## Python API
 

@@ -13,26 +13,27 @@ except ImportError:  # pragma: no cover - optional dependency
 
 
 def _read_structured_file(path: Path) -> Dict[str, Any]:
-    text = path.read_text(encoding="utf-8")
-    if path.suffix.lower() in {".yaml", ".yml"} and yaml is not None:
-        try:
-            return yaml.safe_load(text)
-        except yaml.YAMLError as exc:
-            raise ValueError(f"not valid YAML: {exc}") from exc
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path} is not UTF-8 text: {exc}") from exc
+    use_yaml = path.suffix.lower() in {".yaml", ".yml"} and yaml is not None
     # Fallback to JSON for both .json and simple YAML-as-JSON cases
-    return json.loads(text)
+    parse = yaml.safe_load if use_yaml else json.loads
+    try:
+        return parse(text)
+    except Exception as exc:  # parsers also raise KeyError, AttributeError and RecursionError
+        raise ValueError(f"{path} is not valid {'YAML' if use_yaml else 'JSON'} ({type(exc).__name__}): {exc}") from exc
 
 
-# "version" and "author" are descriptive metadata, so they are not reported as ignored.
-_SCENARIO_KEYS = {"id", "title", "description", "roles", "steps", "version", "author"}
-_ROLE_KEYS = {"name", "description"}
+# Descriptive metadata is not reported as ignored. "roles" is, because the stub never uses it.
+_SCENARIO_KEYS = {"id", "title", "description", "steps", "version", "author"}
 _STEP_KEYS = {"id", "goal"}
 
 
 def _ignored_fields(data: Dict[str, Any]) -> List[str]:
-    ignored = {str(k) for k in data if k not in _SCENARIO_KEYS}
-    for key, known in (("roles", _ROLE_KEYS), ("steps", _STEP_KEYS)):
-        ignored |= {f"{key}[].{k}" for item in _mappings(data, key) for k in item if k not in known}
+    ignored = {str(k) for k, v in data.items() if k not in _SCENARIO_KEYS and (k != "roles" or v)}
+    ignored |= {f"steps[].{k}" for step in _mappings(data, "steps") for k in step if k not in _STEP_KEYS}
     return sorted(ignored)
 
 
