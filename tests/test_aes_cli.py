@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,6 +13,7 @@ sys.path.append(str(SRC_ROOT))
 
 from aes.cli import main  # noqa: E402
 from aes.evidence import write_run_artifacts  # noqa: E402
+from aes.loader import load_scenario  # noqa: E402
 from aes.models import Scenario, Step  # noqa: E402
 from aes.runner import simulate_run  # noqa: E402
 
@@ -67,3 +70,54 @@ def test_failed_evidence_append_leaves_no_orphan_run_record(tmp_path):
         write_run_artifacts(_record("r1"), tmp_path)
 
     assert not (tmp_path / "runs" / "r1.json").exists()
+
+
+@pytest.mark.parametrize(
+    "body, message",
+    [
+        ('steps: ["just a string"]', "steps[1] must be a mapping"),
+        ("steps: {id: a, goal: g}", "'steps' must be a list"),
+        ("roles: [Doer]\nsteps: [{goal: g}]", "roles[1] must be a mapping"),
+        ("roles: Doer\nsteps: [{goal: g}]", "'roles' must be a list"),
+        ("steps: []", "at least one step"),
+        ("steps: [{}]", "steps[1].goal"),
+        ("steps: [{id: a, gaol: typo}]", "steps[1].goal"),
+        ("steps: [{id: a, goal: null}]", "steps[1].goal"),
+        ("steps: [{id: a, goal: '  '}]", "steps[1].goal"),
+        ("steps: [{id: a, goal: [x]}]", "steps[1].goal"),
+        ("steps: [{id: {x: 1}, goal: g}]", "steps[1].id"),
+        ("steps: [{id: a, goal: g}, {id: a, goal: h}]", "duplicate step id"),
+        ("steps: [{id: step-2, goal: g}, {goal: h}]", "duplicate step id"),
+        ("title: [x]\nsteps: [{goal: g}]", "'title'"),
+    ],
+)
+def test_invalid_scenario_is_rejected_with_a_specific_message(tmp_path, body, message):
+    path = tmp_path / "bad.yaml"
+    path.write_text(body, encoding="utf-8")
+
+    with pytest.raises(ValueError) as excinfo:
+        load_scenario(path)
+
+    assert message in str(excinfo.value)
+
+
+@pytest.mark.parametrize("path", sorted((PROJECT_ROOT / "scenarios").glob("*.yaml")), ids=lambda p: p.name)
+def test_shipped_scenarios_load(path):
+    assert load_scenario(path).steps
+
+
+def test_run_does_not_depend_on_the_platform_default_encoding(tmp_path):
+    scenario = tmp_path / "s.yaml"
+    scenario.write_text('title: "caf\u00e9 \u2014 audit"\nsteps: [{goal: g}]\n', encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(SRC_ROOT)}
+
+    # EncodingWarning is raised by any text read or write that omits an encoding.
+    result = subprocess.run(
+        [sys.executable, "-X", "warn_default_encoding", "-W", "error::EncodingWarning",
+         "-m", "aes", "run", "--scenario", str(scenario), "--out", str(tmp_path / "out"), "--run-id", "enc"],
+        env=env, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    record = json.loads((tmp_path / "out" / "runs" / "enc.json").read_text(encoding="utf-8"))
+    assert record["scenario_title"] == "caf\u00e9 \u2014 audit"
