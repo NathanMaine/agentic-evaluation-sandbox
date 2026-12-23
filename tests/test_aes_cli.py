@@ -541,3 +541,10 @@ def test_run_refuses_to_anchor_a_pre_hashing_log_with_a_corrupt_line(tmp_path):
         write_run_artifacts(_record("r1"), tmp_path)
 
     assert not (tmp_path / "runs" / "r1.json").exists()
+
+
+def test_yaml_may_merge_two_mappings_with_two_merge_keys(tmp_path):
+    path = tmp_path / "two.yaml"
+    path.write_text("a: &a {id: x}\nb: &b {goal: g}\nsteps:\n  - <<: *a\n    <<: *b\n", encoding="utf-8")
+
+    assert [(s.id, s.goal) for s in load_scenario(path).steps] == [("x", "g")]
