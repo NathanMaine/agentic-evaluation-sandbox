@@ -2,6 +2,8 @@
 
 Audit date: 2026-12-23. Baseline commit: `2942e04`. Remediation merged into `main` in [PR #1](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/1) (merge commit `bf0d9c3`).
 
+Sections 1 to 7 record run 1. Run 2 starts at section 8 and uses the same completion contract (section 1).
+
 ## 1. Platform Intent and Definition of Good and Successful Completion
 
 **Intent** (from `README.md`, `SPEC.md`, `scenarios/README.md`, `memory/constitution.md`): a CLI and small Python API that runs a scenario file (roles plus steps) through Doer/Judge roles and leaves machine-readable, auditable evidence. Priorities stated by the repo: evaluation clarity, transparency, reproducibility.
@@ -112,3 +114,36 @@ The runs above were on macOS. GitHub Actions (Linux, Python 3.11) has since pass
 ## 7. Follow-up: AES-06 and AES-07
 
 Requested after the first handoff. `Makefile` is now self-contained (`venv`, `install`, `test`, `run`, using a local `.venv`), and the `DEPLOY.md` demo uses `json.tool --json-lines`. Regression tests are in `tests/test_repo_tooling.py`. The suite went from 70 to 72 tests. `make test` and `make run` were also run for real in a fresh copy of the repo.
+
+## 8. Run 2: Baseline
+
+Baseline commit: `1e73d31` (`main`).
+
+| Check | Command | Result |
+|---|---|---|
+| Tests, Python 3.12.8 | `pytest -q` | 72 passed |
+| Tests, clean clone, Python 3.11.13 and 3.10.22 | `pytest -q` | 72 passed each |
+| Lint | `ruff check src tests` | clean |
+| Types | `mypy src` | clean, 7 source files |
+
+## 9. Run 2: Findings
+
+All rows were reproduced by running the code. Line numbers refer to the baseline commit.
+
+| ID | Sev | Status | Category | Location | Gap / failure mode | Proposed fix | Verification |
+|---|---|---|---|---|---|---|---|
+| AES-16 | P1 | SELECTED | Silent failure | `src/aes/loader.py:22-24` | A repeated key in YAML or JSON (a second `steps:` or `goal:`) silently discards the earlier value; the run exits 0. | Reject duplicate keys; keep YAML merge keys working. | Loader tests |
+| AES-17 | P1 | SELECTED | Unrecoverable state | `src/aes/evidence.py:99-104` | Run id uniqueness is checked against the record file only. If a logged run's record is gone, reusing the id exits 0 and `verify` fails from then on. | Also refuse an id already in the log. | Evidence test |
+| AES-18 | P1 | SELECTED | Silent failure | `src/aes/evidence.py:48-61` | A log whose last line is corrupt or unhashed (after the chain started) is treated as a pre-hashing log. `run` appends to it, reports success, and the new entry chains to the damage. | Refuse to append; point to `aes verify`. | Evidence tests |
+| AES-19 | P3 | DEFERRED | Failure semantics | `src/aes/evidence.py:155` | A pathologically nested log line makes `verify` print a `RecursionError` traceback. | Catch it with the JSON error. | CLI test |
+| AES-20 | P3 | DEFERRED | Unvalidated input | `src/aes/loader.py:90-91`, `:80` | Empty strings are accepted as scenario id, title or step id. | Require non-empty text. Open: may reject existing files. | Loader test |
+| AES-21 | P3 | DEFERRED | Portability | `src/aes/loader.py:17` | A `.json` scenario saved with a byte-order mark is rejected (with a clear message); YAML accepts it. | Read as `utf-8-sig`. | Loader test |
+
+## 10. Run 2: Selected Batch
+
+AES-16, AES-17, AES-18.
+
+- **Data flow:** unchanged. Two new refusals on the `run` path, one in the loader.
+- **Intentional behavior changes:** scenarios with duplicate keys are rejected (YAML requires unique keys); `run` refuses a damaged log and a logged run id.
+- **Zero-dependency check:** standard library and the existing PyYAML.
+- **Rollback:** one local commit per item on `fix/audit-run2`.
