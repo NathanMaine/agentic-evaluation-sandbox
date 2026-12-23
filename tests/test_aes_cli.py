@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -190,3 +191,116 @@ def test_fully_consumed_scenario_reports_no_ignored_fields():
     scenario = load_scenario(PROJECT_ROOT / "scenarios" / "enterprise-ai-audit.yaml")
 
     assert simulate_run(scenario).outputs["ignored_fields"] == []
+
+
+def _two_runs(out_dir):
+    write_run_artifacts(_record("r1"), out_dir)
+    write_run_artifacts(_record("r2"), out_dir)
+    return out_dir / "evidence.jsonl"
+
+
+def test_evidence_entries_form_a_verifiable_hash_chain(tmp_path, capsys):
+    log = _two_runs(tmp_path)
+
+    first, second = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    record_bytes = (tmp_path / "runs" / "r1.json").read_bytes()
+    assert first["prev_hash"] == "0" * 64
+    assert second["prev_hash"] == first["entry_hash"]
+    assert first["run_record_sha256"] == hashlib.sha256(record_bytes).hexdigest()
+
+    assert main(["verify", "--out", str(tmp_path)]) == 0
+    assert second["entry_hash"] in capsys.readouterr().out
+
+
+def _rewrite(path, change):
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.write_text("".join(change(lines)), encoding="utf-8")
+
+
+def _strip_hashes(lines):
+    keys = ("entry_hash", "prev_hash", "run_record_sha256")
+    return [json.dumps({k: v for k, v in json.loads(x).items() if k not in keys}) + "\n" for x in lines]
+
+
+TAMPERING = {
+    "edit-entry": lambda out, log: _rewrite(log, lambda ls: [ls[0].replace('"success": true', '"success": false'), ls[1]]),
+    "drop-first-entry": lambda out, log: _rewrite(log, lambda ls: ls[1:]),
+    "drop-last-entry": lambda out, log: _rewrite(log, lambda ls: ls[:1]),
+    "reorder": lambda out, log: _rewrite(log, lambda ls: ls[::-1]),
+    "forged-unhashed-line": lambda out, log: _rewrite(log, lambda ls: ls + ['{"run_id": "r3"}\n']),
+    "strip-all-hashes": lambda out, log: _rewrite(log, _strip_hashes),
+    "duplicate-key": lambda out, log: _rewrite(log, lambda ls: ['{"success": false, ' + ls[0][1:], ls[1]]),
+    "garbage-line": lambda out, log: _rewrite(log, lambda ls: ls + ["not json\n"]),
+    "edit-run-record": lambda out, log: (out / "runs" / "r1.json").write_text("{}", encoding="utf-8"),
+    "delete-run-record": lambda out, log: (out / "runs" / "r1.json").unlink(),
+    "delete-log": lambda out, log: log.unlink(),
+}
+
+
+@pytest.mark.parametrize("tamper", TAMPERING.values(), ids=TAMPERING.keys())
+def test_verify_detects_tampering(tmp_path, capsys, tamper):
+    log = _two_runs(tmp_path)
+    tamper(tmp_path, log)
+
+    assert main(["verify", "--out", str(tmp_path)]) == 1
+    assert capsys.readouterr().err.startswith("aes: verify failed: ")
+
+
+def test_log_written_before_hashing_is_anchored_by_the_next_run(tmp_path, capsys):
+    log = tmp_path / "evidence.jsonl"
+    log.write_text('{"run_id": "old", "success": true}\n', encoding="utf-8")
+    write_run_artifacts(_record("new"), tmp_path)
+
+    assert main(["verify", "--out", str(tmp_path)]) == 0
+    assert "1 earlier entry" in capsys.readouterr().out
+
+    _rewrite(log, lambda ls: [ls[0].replace("true", "false"), ls[1]])
+    assert main(["verify", "--out", str(tmp_path)]) == 1
+
+
+def test_appending_to_a_truncated_log_is_refused(tmp_path):
+    log = tmp_path / "evidence.jsonl"
+    log.write_text('{"run_id": "cut', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="incomplete line"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert log.read_text(encoding="utf-8") == '{"run_id": "cut'
+    assert not (tmp_path / "runs" / "r1.json").exists()
+
+
+def test_failure_after_the_record_is_written_rolls_it_back(tmp_path, monkeypatch):
+    def fail(_entry):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("aes.evidence._entry_hash", fail)
+
+    with pytest.raises(OSError, match="disk full"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert not (tmp_path / "runs" / "r1.json").exists()
+
+
+def test_concurrent_writers_keep_one_unbroken_chain(tmp_path):
+    code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from aes.evidence import write_run_artifacts\n"
+        "from aes.models import Scenario, Step\n"
+        "from aes.runner import simulate_run\n"
+        "s = Scenario(id='s', title='t', description='', steps=[Step(id='a', goal='g')])\n"
+        "sys.stdin.read()\n"  # wait so that all writers start together
+        "for _ in range(25):\n"
+        "    write_run_artifacts(simulate_run(s), Path(sys.argv[1]))\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(SRC_ROOT)}
+    workers = [
+        subprocess.Popen([sys.executable, "-c", code, str(tmp_path)], env=env, stdin=subprocess.PIPE)
+        for _ in range(8)
+    ]
+    for worker in workers:
+        worker.stdin.close()
+    assert [worker.wait(timeout=120) for worker in workers] == [0] * 8
+
+    assert len((tmp_path / "evidence.jsonl").read_text(encoding="utf-8").splitlines()) == 200
+    assert main(["verify", "--out", str(tmp_path)]) == 0

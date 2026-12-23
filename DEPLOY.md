@@ -50,6 +50,6 @@ cat out/demo/*/evidence.jsonl | python3 -m json.tool | head -60
 
 2. **The run output**: step-by-step Doer and Judge entries from the stub runner, marked `evaluated: false`. No satisfaction score is computed.
 
-3. **The evidence JSONL** — append-only audit trail. Every decision logged. Tamper-evident.
+3. **The evidence JSONL** — append-only audit trail. Every run logged in a SHA-256 hash chain; `aes verify --out <dir>` detects later edits (unkeyed, see README).
 
 4. **The architecture diagram** in scenarios/README.md — factory builds, AES validates, humans evaluate outcomes not code.

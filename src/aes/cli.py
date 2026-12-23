@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .evidence import write_run_artifacts
+from .evidence import verify_evidence, write_run_artifacts
 from .loader import load_scenario
 from .runner import simulate_run
 
@@ -17,6 +17,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--scenario", required=True, type=Path, help="Path to scenario YAML/JSON file")
     run_parser.add_argument("--out", default=Path("out"), type=Path, help="Output directory (default: out)")
     run_parser.add_argument("--run-id", default=None, help="Optional run identifier")
+
+    verify_parser = subparsers.add_parser("verify", help="Check the evidence log and run records for tampering")
+    verify_parser.add_argument("--out", default=Path("out"), type=Path, help="Output directory (default: out)")
     return parser
 
 
@@ -39,6 +42,24 @@ def main(argv: list[str] | None = None) -> int:
         if scenario.ignored_fields:
             warning += f" Ignored scenario fields: {', '.join(scenario.ignored_fields)}"
         print(warning, file=sys.stderr)
+        return 0
+
+    if args.command == "verify":
+        try:
+            chained, unhashed, head = verify_evidence(args.out)
+        except ValueError as exc:
+            print(f"aes: verify failed: {' '.join(str(exc).split())}", file=sys.stderr)
+            return 1
+        except OSError as exc:
+            print(f"aes: error: {' '.join(str(exc).split())}", file=sys.stderr)
+            return 2
+        print(f"Verified {chained} hash-chained {'entry' if chained == 1 else 'entries'}")
+        print(f"Head hash: {head}")
+        if unhashed:
+            print(
+                f"Note: {unhashed} earlier {'entry' if unhashed == 1 else 'entries'} predate hashing "
+                "and are only protected from the first hashed entry onward"
+            )
         return 0
 
     parser.print_help()
