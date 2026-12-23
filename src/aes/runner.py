@@ -9,7 +9,7 @@ from .models import RunRecord, Scenario
 
 def simulate_run(scenario: Scenario, run_id: str | None = None) -> RunRecord:
     started_at = datetime.now(timezone.utc)
-    generated_run_id = run_id or str(uuid.uuid4())
+    generated_run_id = run_id if run_id is not None else str(uuid.uuid4())
 
     events = []
     for step in scenario.steps:

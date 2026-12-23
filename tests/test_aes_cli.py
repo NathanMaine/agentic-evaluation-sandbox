@@ -2,12 +2,17 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 # Allow running tests without installing the package globally
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = PROJECT_ROOT / "src"
 sys.path.append(str(SRC_ROOT))
 
 from aes.cli import main  # noqa: E402
+from aes.evidence import write_run_artifacts  # noqa: E402
+from aes.models import Scenario, Step  # noqa: E402
+from aes.runner import simulate_run  # noqa: E402
 
 
 def test_run_creates_outputs(tmp_path):
@@ -26,3 +31,39 @@ def test_run_creates_outputs(tmp_path):
     data = json.loads(run_files[0].read_text())
     assert data["steps"], "steps should be recorded"
     assert data["success"] is True
+
+
+def _record(run_id=None):
+    scenario = Scenario(id="s", title="t", description="", steps=[Step(id="a", goal="g")])
+    return simulate_run(scenario, run_id=run_id)
+
+
+@pytest.mark.parametrize("run_id", ["../../escaped", "a/b", "a\\b", "..", ".hidden", "", "a\nb", "x" * 129])
+def test_unsafe_run_id_is_rejected_and_writes_nothing(tmp_path, run_id):
+    out_dir = tmp_path / "nested" / "out"
+
+    with pytest.raises(ValueError, match="run id"):
+        write_run_artifacts(_record(run_id), out_dir)
+
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+
+def test_reusing_a_run_id_does_not_overwrite_evidence(tmp_path):
+    run_path, evidence_path = write_run_artifacts(_record("r1"), tmp_path)
+    original_run = run_path.read_bytes()
+    original_log = evidence_path.read_bytes()
+
+    with pytest.raises(ValueError, match="already exists"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert run_path.read_bytes() == original_run
+    assert evidence_path.read_bytes() == original_log
+
+
+def test_failed_evidence_append_leaves_no_orphan_run_record(tmp_path):
+    (tmp_path / "evidence.jsonl").mkdir()  # forces the append to fail
+
+    with pytest.raises(OSError):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert not (tmp_path / "runs" / "r1.json").exists()
