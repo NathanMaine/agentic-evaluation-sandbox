@@ -466,3 +466,34 @@ def test_verify_waits_for_an_in_progress_writer(tmp_path):
             verifier.wait(timeout=1)
 
     assert verifier.wait(timeout=60) == 0
+
+
+@pytest.mark.parametrize(
+    "name, body, key",
+    [
+        ("s.yaml", "steps:\n  - goal: one\nsteps:\n  - goal: two\n", "steps"),
+        ("s.yaml", "steps:\n  - goal: one\n    goal: two\n", "goal"),
+        ("s.yaml", "x: &x {a: 1, a: 2}\ny: {<<: *x}\nsteps: [{goal: g}]\n", "a"),
+        ("s.json", '{"steps": [{"goal": "first", "goal": "second"}]}', "goal"),
+    ],
+)
+def test_duplicate_keys_are_rejected_instead_of_dropping_content(tmp_path, name, body, key):
+    path = tmp_path / name
+    path.write_text(body, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=f"duplicate key '{key}'"):
+        load_scenario(path)
+
+
+def test_yaml_merge_keys_may_still_override_merged_values(tmp_path):
+    path = tmp_path / "merge.yaml"
+    path.write_text(
+        "base: &base {id: a, goal: first}\n"
+        "mid: &mid {<<: *base, goal: second}\n"
+        "steps:\n  - {<<: *mid, id: b}\n  - *mid\n",
+        encoding="utf-8",
+    )
+
+    steps = load_scenario(path).steps
+
+    assert [(s.id, s.goal) for s in steps] == [("b", "second"), ("a", "second")]
