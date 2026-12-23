@@ -69,14 +69,16 @@ def _chain_tip(existing: bytes, evidence_path: Path) -> str:
         return _GENESIS
     if not existing.endswith(b"\n"):
         raise ValueError(f"{evidence_path} ends with an incomplete line; refusing to append")
-    try:
-        last = json.loads(existing.splitlines()[-1])
-    except ValueError:
-        last = None
+    lines = existing.splitlines()
+    last = _parse(lines[-1])
     if isinstance(last, dict) and "entry_hash" in last:
         return str(last["entry_hash"])
-    # Log written before hashing existed: anchor everything that is already there.
-    return _sha256(existing)
+    # Only a log written entirely before hashing existed may end without a hash.
+    # Appending to a damaged log would chain new evidence onto the damage.
+    entries = [_parse(line) for line in lines]
+    if any(not isinstance(entry, dict) or "entry_hash" in entry for entry in entries):
+        raise ValueError(f"{evidence_path} is damaged; refusing to append. Check it with 'aes verify'")
+    return _sha256(existing)  # anchor everything that is already there
 
 
 def _lock(handle: BinaryIO, *, exclusive: bool) -> None:

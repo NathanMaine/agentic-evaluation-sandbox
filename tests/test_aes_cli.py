@@ -514,3 +514,30 @@ def test_run_id_already_in_the_log_is_refused_even_without_its_record(tmp_path, 
 
     assert log.read_bytes() == before
     assert not (tmp_path / "runs" / "r1.json").exists()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    ["not json\n", "\n", "[1]\n", '{"run_id": "unhashed"}\n'],
+    ids=["garbage", "blank", "not-an-object", "unhashed-after-chain"],
+)
+def test_run_refuses_to_build_on_a_damaged_log(tmp_path, damage):
+    log = _two_runs(tmp_path)
+    log.write_bytes(log.read_bytes() + damage.encode("utf-8"))
+    before = log.read_bytes()
+
+    with pytest.raises(ValueError, match="aes verify"):
+        write_run_artifacts(_record("r3"), tmp_path)
+
+    assert log.read_bytes() == before
+    assert not (tmp_path / "runs" / "r3.json").exists()
+
+
+def test_run_refuses_to_anchor_a_pre_hashing_log_with_a_corrupt_line(tmp_path):
+    log = tmp_path / "evidence.jsonl"
+    log.write_text('garbage\n{"run_id": "old"}\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="aes verify"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert not (tmp_path / "runs" / "r1.json").exists()
