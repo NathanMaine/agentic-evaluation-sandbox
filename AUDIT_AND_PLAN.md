@@ -1,6 +1,6 @@
 # Audit and Remediation Plan
 
-Audit date: 2026-12-23. Baseline commit: `2942e04`. Remediation branch: `fix/audit-remediation` (local, not pushed).
+Audit date: 2026-12-23. Baseline commit: `2942e04`. Remediation merged into `main` in [PR #1](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/1) (merge commit `bf0d9c3`).
 
 ## 1. Platform Intent and Definition of Good and Successful Completion
 
@@ -96,7 +96,7 @@ A separate reviewing agent audited the diff after the five items were green. It 
 | `mypy src` | clean | clean |
 | Non-editable wheel: 5 shipped scenarios, `verify`, failure paths | not run | pass |
 
-All runs were on macOS. GitHub Actions has not run because nothing was pushed.
+The runs above were on macOS. GitHub Actions (Linux, Python 3.11) has since passed on PR #1 and on the merge commit on `main`.
 
 ### Behavior changes to know before merging
 - Reusing a `--run-id` in the same output directory now fails instead of overwriting.
