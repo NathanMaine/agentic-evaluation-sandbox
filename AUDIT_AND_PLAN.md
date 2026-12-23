@@ -176,7 +176,7 @@ The last fix commit (`250fa74`) was reviewed again and found clean.
 | `mypy src` | clean | clean |
 | Appending to logs written by `2942e04` and `1e73d31` | n/a | works, then verifies |
 
-All runs were on macOS. GitHub Actions has not run on this branch because it has not been pushed.
+The runs above were on macOS. GitHub Actions (Linux, Python 3.11) has since passed on [PR #2](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/2).
 
 ### Behavior changes
 - Scenarios that repeat a key in one mapping, including two `<<` keys, are rejected.
