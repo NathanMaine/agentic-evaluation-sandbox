@@ -548,3 +548,14 @@ def test_yaml_may_merge_two_mappings_with_two_merge_keys(tmp_path):
     path.write_text("a: &a {id: x}\nb: &b {goal: g}\nsteps:\n  - <<: *a\n    <<: *b\n", encoding="utf-8")
 
     assert [(s.id, s.goal) for s in load_scenario(path).steps] == [("x", "g")]
+
+
+def test_unlogged_run_record_is_never_overwritten(tmp_path):
+    record = tmp_path / "runs" / "r1.json"
+    record.parent.mkdir()
+    record.write_text("left by an interrupted run", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="already exists"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert record.read_text(encoding="utf-8") == "left by an interrupted run"
