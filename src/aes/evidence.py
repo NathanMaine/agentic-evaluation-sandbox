@@ -45,20 +45,51 @@ def _entry_hash(body: Dict[str, Any]) -> str:
     return _sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8"))
 
 
+def _is_intact(line: bytes, entry: Dict[str, Any]) -> bool:
+    """True if a hashed entry is byte for byte what was written and matches its own hash."""
+    body = {k: v for k, v in entry.items() if k != "entry_hash"}
+    # The byte comparison rejects edits a JSON parser would hide, such as duplicate keys.
+    return line == json.dumps(entry).encode("utf-8") and _entry_hash(body) == entry["entry_hash"]
+
+
+def _parse(line: bytes) -> Any:
+    """Return the parsed log line, or None if it cannot be parsed."""
+    try:
+        return json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _is_logged(existing: bytes, run_id: str) -> bool:
+    # Ignore case: on a case-insensitive filesystem "r1" and "R1" share one record file.
+    wanted = run_id.casefold()
+    needle = json.dumps(run_id).encode("utf-8").lower()  # cheap filter before parsing
+    for line in existing.splitlines():
+        if needle in line.lower():
+            entry = _parse(line)
+            if isinstance(entry, dict) and str(entry.get("run_id")).casefold() == wanted:
+                return True
+    return False
+
+
 def _chain_tip(existing: bytes, evidence_path: Path) -> str:
     """Return the prev_hash for the next entry appended after `existing`."""
     if not existing:
         return _GENESIS
     if not existing.endswith(b"\n"):
         raise ValueError(f"{evidence_path} ends with an incomplete line; refusing to append")
-    try:
-        last = json.loads(existing.splitlines()[-1])
-    except ValueError:
-        last = None
+    lines = existing.splitlines()
+    last = _parse(lines[-1])
+    # Appending to a damaged log would chain new evidence onto the damage.
     if isinstance(last, dict) and "entry_hash" in last:
-        return str(last["entry_hash"])
-    # Log written before hashing existed: anchor everything that is already there.
-    return _sha256(existing)
+        if _is_intact(lines[-1], last):
+            return str(last["entry_hash"])
+    else:
+        # Only a log written entirely before hashing existed may end without a hash.
+        entries = [_parse(line) for line in lines]
+        if all(isinstance(entry, dict) and "entry_hash" not in entry for entry in entries):
+            return _sha256(existing)  # anchor everything that is already there
+    raise ValueError(f"{evidence_path} is damaged; refusing to append. Check it with 'aes verify'")
 
 
 def _lock(handle: BinaryIO, *, exclusive: bool) -> None:
@@ -96,6 +127,11 @@ def write_run_artifacts(run: RunRecord, out_dir: Path) -> tuple[Path, Path]:
         log.seek(0)
         existing = log.read()
         prev_hash = _chain_tip(existing, evidence_path)
+        # The log, not the record file, is the history: a removed record does not free its id.
+        if _is_logged(existing, run.run_id):
+            raise ValueError(
+                f"run id {run.run_id!r} already exists in {evidence_path}; evidence is never overwritten"
+            )
         try:
             run_file = run_path.open("xb")
         except FileExistsError:
@@ -170,9 +206,7 @@ def verify_evidence(out_dir: Path, expect_head: str | None = None) -> tuple[int,
             expected_prev = head if chained else (_sha256(prefix) if prefix else _GENESIS)
             if entry.get("prev_hash") != expected_prev:
                 raise ValueError(f"{where} breaks the chain: an earlier line was changed, removed or reordered")
-            body = {k: v for k, v in entry.items() if k != "entry_hash"}
-            # The byte comparison rejects edits a JSON parser would hide, such as duplicate keys.
-            if raw.rstrip(b"\r\n") != json.dumps(entry).encode("utf-8") or _entry_hash(body) != entry["entry_hash"]:
+            if not _is_intact(raw.rstrip(b"\r\n"), entry):
                 raise ValueError(f"{where} does not match its hash")
             validate_run_id(run_id)
             record_path = runs_dir / f"{run_id}.json"

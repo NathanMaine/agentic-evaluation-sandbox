@@ -2,14 +2,46 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
+
+import yaml  # type: ignore
 
 from .models import Role, Scenario, Step
 
-try:
-    import yaml  # type: ignore
-except ImportError:  # pragma: no cover - optional dependency
-    yaml = None
+
+def _duplicate(key: str) -> ValueError:
+    hint = "; to merge several mappings use '<<: [*a, *b]'" if key == "<<" else ""
+    return ValueError(f"duplicate key {key!r}: only one of its values would be kept{hint}")
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects repeated keys instead of keeping only the last one."""
+
+    def __init__(self, stream: str) -> None:
+        super().__init__(stream)
+        self._checked: set = set()
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        # Check each mapping once, before "<<" merging rewrites it: overriding a merged key is valid.
+        if node not in self._checked:
+            self._checked.add(node)
+            seen: set = set()
+            for key, _ in node.value:
+                if not isinstance(key, yaml.ScalarNode):
+                    continue
+                if (key.tag, key.value) in seen:
+                    raise _duplicate(key.value)
+                seen.add((key.tag, key.value))
+        super().flatten_mapping(node)
+
+
+def _unique_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _duplicate(key)
+        result[key] = value
+    return result
 
 
 def _read_structured_file(path: Path) -> Dict[str, Any]:
@@ -17,11 +49,11 @@ def _read_structured_file(path: Path) -> Dict[str, Any]:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError(f"{path} is not UTF-8 text: {exc}") from exc
-    use_yaml = path.suffix.lower() in {".yaml", ".yml"} and yaml is not None
-    # Fallback to JSON for both .json and simple YAML-as-JSON cases
-    parse = yaml.safe_load if use_yaml else json.loads
+    use_yaml = path.suffix.lower() in {".yaml", ".yml"}
     try:
-        return parse(text)
+        if use_yaml:
+            return yaml.load(text, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
+        return json.loads(text, object_pairs_hook=_unique_object)
     except Exception as exc:  # parsers also raise KeyError, AttributeError and RecursionError
         raise ValueError(f"{path} is not valid {'YAML' if use_yaml else 'JSON'} ({type(exc).__name__}): {exc}") from exc
 

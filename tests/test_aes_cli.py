@@ -466,3 +466,156 @@ def test_verify_waits_for_an_in_progress_writer(tmp_path):
             verifier.wait(timeout=1)
 
     assert verifier.wait(timeout=60) == 0
+
+
+@pytest.mark.parametrize(
+    "name, body, key",
+    [
+        ("s.yaml", "steps:\n  - goal: one\nsteps:\n  - goal: two\n", "steps"),
+        ("s.yaml", "steps:\n  - goal: one\n    goal: two\n", "goal"),
+        ("s.yaml", "x: &x {a: 1, a: 2}\ny: {<<: *x}\nsteps: [{goal: g}]\n", "a"),
+        ("s.json", '{"steps": [{"goal": "first", "goal": "second"}]}', "goal"),
+    ],
+)
+def test_duplicate_keys_are_rejected_instead_of_dropping_content(tmp_path, name, body, key):
+    path = tmp_path / name
+    path.write_text(body, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=f"duplicate key '{key}'"):
+        load_scenario(path)
+
+
+def test_yaml_merge_keys_may_still_override_merged_values(tmp_path):
+    path = tmp_path / "merge.yaml"
+    path.write_text(
+        "base: &base {id: a, goal: first}\n"
+        "mid: &mid {<<: *base, goal: second}\n"
+        "steps:\n  - {<<: *mid, id: b}\n  - *mid\n",
+        encoding="utf-8",
+    )
+
+    steps = load_scenario(path).steps
+
+    assert [(s.id, s.goal) for s in steps] == [("b", "second"), ("a", "second")]
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["chained", "legacy"])
+def test_run_id_already_in_the_log_is_refused_even_without_its_record(tmp_path, legacy):
+    log = tmp_path / "evidence.jsonl"
+    if legacy:
+        log.write_text('{"run_id": "r1", "success": true}\n', encoding="utf-8")
+    else:
+        write_run_artifacts(_record("r1"), tmp_path)
+        (tmp_path / "runs" / "r1.json").unlink()
+    before = log.read_bytes()
+
+    with pytest.raises(ValueError, match="already"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert log.read_bytes() == before
+    assert not (tmp_path / "runs" / "r1.json").exists()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    ["not json\n", "\n", "[1]\n", '{"run_id": "unhashed"}\n'],
+    ids=["garbage", "blank", "not-an-object", "unhashed-after-chain"],
+)
+def test_run_refuses_to_build_on_a_damaged_log(tmp_path, damage):
+    log = _two_runs(tmp_path)
+    log.write_bytes(log.read_bytes() + damage.encode("utf-8"))
+    before = log.read_bytes()
+
+    with pytest.raises(ValueError, match="aes verify"):
+        write_run_artifacts(_record("r3"), tmp_path)
+
+    assert log.read_bytes() == before
+    assert not (tmp_path / "runs" / "r3.json").exists()
+
+
+def test_run_refuses_to_anchor_a_pre_hashing_log_with_a_corrupt_line(tmp_path):
+    log = tmp_path / "evidence.jsonl"
+    log.write_text('garbage\n{"run_id": "old"}\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="aes verify"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert not (tmp_path / "runs" / "r1.json").exists()
+
+
+def test_two_merge_keys_are_rejected_because_pyyaml_versions_disagree_on_them(tmp_path):
+    # PyYAML 6.0.3 merges both; 6.0.5 silently keeps only the last.
+    path = tmp_path / "two.yaml"
+    path.write_text("a: &a {id: x}\nb: &b {goal: g}\nsteps:\n  - <<: *a\n    <<: *b\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="duplicate key '<<'.*<<: \\[\\*a, \\*b\\]"):
+        load_scenario(path)
+
+
+def test_yaml_may_merge_two_mappings_with_a_list(tmp_path):
+    path = tmp_path / "list.yaml"
+    path.write_text("a: &a {id: x}\nb: &b {goal: g}\nsteps:\n  - <<: [*a, *b]\n", encoding="utf-8")
+
+    assert [(s.id, s.goal) for s in load_scenario(path).steps] == [("x", "g")]
+
+
+def test_unlogged_run_record_is_never_overwritten(tmp_path):
+    record = tmp_path / "runs" / "r1.json"
+    record.parent.mkdir()
+    record.write_text("left by an interrupted run", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="already exists"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert record.read_text(encoding="utf-8") == "left by an interrupted run"
+
+
+def test_run_id_that_differs_only_by_case_from_a_logged_one_is_refused(tmp_path):
+    # On a case-insensitive filesystem both ids name the same record file.
+    write_run_artifacts(_record("r1"), tmp_path)
+    (tmp_path / "runs" / "r1.json").unlink()
+
+    with pytest.raises(ValueError, match="already"):
+        write_run_artifacts(_record("R1"), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [('"entry_hash": "', '"entry_hash": "x'), ('"success": true', '"success": false')],
+    ids=["hash", "content"],
+)
+def test_run_refuses_to_build_on_an_altered_last_entry(tmp_path, old, new):
+    log = _two_runs(tmp_path)
+    _rewrite(log, lambda ls: [ls[0], ls[1].replace(old, new, 1)])
+    before = log.read_bytes()
+
+    with pytest.raises(ValueError, match="aes verify"):
+        write_run_artifacts(_record("r3"), tmp_path)
+
+    assert log.read_bytes() == before
+
+
+def test_run_refuses_a_log_line_too_deeply_nested_to_parse(tmp_path):
+    log = _two_runs(tmp_path)
+    log.write_bytes(log.read_bytes() + b"[" * 200_000 + b"\n")
+
+    with pytest.raises(ValueError, match="aes verify"):
+        write_run_artifacts(_record("r3"), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "name, body",
+    [
+        ("s.yaml", '"\\e[2J": 1\n"\\e[2J": 2\nsteps: [{goal: g}]\n'),
+        ("s.json", '{"\\u001b[2J": 1, "\\u001b[2J": 2, "steps": [{"goal": "g"}]}'),
+    ],
+    ids=["yaml", "json"],
+)
+def test_duplicate_key_message_cannot_forge_terminal_output(tmp_path, capsys, name, body):
+    path = tmp_path / name
+    path.write_text(body, encoding="utf-8")
+
+    assert main(["run", "--scenario", str(path), "--out", str(tmp_path / "out")]) == 2
+    err = capsys.readouterr().err
+    assert "duplicate key" in err
+    assert "\x1b" not in err
