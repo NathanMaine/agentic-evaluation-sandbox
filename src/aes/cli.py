@@ -35,6 +35,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(f"Run saved to {run_path}")
         print(f"Evidence appended to {evidence_path}")
+        warning = "aes: warning: stub run, no agent was evaluated; success=true only means the run completed."
+        if scenario.ignored_fields:
+            warning += f" Ignored scenario fields: {', '.join(scenario.ignored_fields)}"
+        print(warning, file=sys.stderr)
         return 0
 
     parser.print_help()

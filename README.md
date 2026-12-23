@@ -43,6 +43,8 @@ aes run --scenario scenarios/example.yaml --out out/
 - `out/runs/<run_id>.json` - Complete run record with step-by-step results
 - `out/evidence.jsonl` - Append-only audit log
 
+> **The bundled runner is a stub.** No agent is called and no behavior is evaluated. `success: true` means the run completed. Each record says so (`outputs.score.evaluated: false`, `notes`) and lists the scenario fields that were not acted on (`outputs.ignored_fields`).
+
 ## Example Scenario
 
 **Input: `scenarios/enterprise-ai-audit.yaml`**
@@ -246,6 +248,8 @@ aes run --scenario scenarios/example.yaml --out out/
 aes run --scenario scenarios/enterprise-ai-audit.yaml --out out/ --run-id my-test-001
 ```
 
+Run ids use letters, digits, `.`, `_` and `-`. A run id can be used once per output directory; recorded evidence is never overwritten. Every step needs a unique `id` and a non-empty `goal`. Invalid input exits with code 2.
+
 ## Python API
 
 ```python
@@ -278,6 +282,7 @@ class Scenario:
     description: str
     roles: List[Role]      # {name, description}
     steps: List[Step]      # {id, goal}
+    ignored_fields: List[str]  # file fields the runner does not act on
 
 @dataclass
 class RunRecord:
@@ -285,8 +290,8 @@ class RunRecord:
     scenario_id: str
     scenario_title: str
     summary: str
-    steps: List[dict]      # {step_id, goal, doer, judge}
-    outputs: dict          # {score: {success, reason}}
+    steps: List[dict]      # {step_id, goal, doer, judge, evaluated}
+    outputs: dict          # {score: {success, reason, evaluated}, ignored_fields}
     started_at: str
     completed_at: str
     success: bool

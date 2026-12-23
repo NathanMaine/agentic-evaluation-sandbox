@@ -164,3 +164,29 @@ def test_cli_reports_unusable_output_directory(tmp_path, capsys):
     err = capsys.readouterr().err
     assert exit_code == 2
     assert err.startswith("aes: error: ") and err.count("\n") == 1
+
+
+def test_stub_run_discloses_that_nothing_was_evaluated(tmp_path, capsys):
+    scenario = PROJECT_ROOT / "scenarios" / "dark-factory-fault-escalation.yaml"
+    ignored = ["evaluation", "satisfaction_criteria", "steps[].adversary_action", "steps[].success_signal"]
+
+    exit_code = main(["run", "--scenario", str(scenario), "--out", str(tmp_path), "--run-id", "r1"])
+
+    assert exit_code == 0
+    record = json.loads((tmp_path / "runs" / "r1.json").read_text(encoding="utf-8"))
+    evidence = json.loads((tmp_path / "evidence.jsonl").read_text(encoding="utf-8"))
+    assert record["outputs"]["score"]["evaluated"] is False
+    assert record["outputs"]["ignored_fields"] == ignored
+    assert evidence["outputs"] == record["outputs"]
+    assert all(step["evaluated"] is False for step in record["steps"])
+    assert "no agent was executed" in record["notes"]
+
+    err = capsys.readouterr().err
+    assert "no agent was evaluated" in err
+    assert all(name in err for name in ignored)
+
+
+def test_fully_consumed_scenario_reports_no_ignored_fields():
+    scenario = load_scenario(PROJECT_ROOT / "scenarios" / "enterprise-ai-audit.yaml")
+
+    assert simulate_run(scenario).outputs["ignored_fields"] == []

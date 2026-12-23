@@ -23,6 +23,8 @@ class Scenario:
     description: str
     roles: List[Role] = field(default_factory=list)
     steps: List[Step] = field(default_factory=list)
+    # Fields present in the file that the runner does not act on.
+    ignored_fields: List[str] = field(default_factory=list)
 
 
 @dataclass

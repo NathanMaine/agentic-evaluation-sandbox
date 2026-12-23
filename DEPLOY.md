@@ -14,11 +14,9 @@ pip install -e .
 aes run --scenario scenarios/dark-factory-fault-escalation.yaml --out out/dark-factory-test/
 
 # Expected output:
-# Run ID: <uuid>
-# Scenario: Dark Factory — Autonomous Fault Escalation
-# Steps executed: 8
-# Overall: SUCCESS
-# Evidence: out/dark-factory-test/evidence.jsonl
+# Run saved to out/dark-factory-test/runs/<run_id>.json
+# Evidence appended to out/dark-factory-test/evidence.jsonl
+# aes: warning: stub run, no agent was evaluated; ... Ignored scenario fields: ...
 ```
 
 ## Run the full demo
@@ -50,7 +48,7 @@ cat out/demo/*/evidence.jsonl | python3 -m json.tool | head -60
 
 1. **The scenario YAML** — stored outside the codebase. The agent never sees this file. This is the holdout set.
 
-2. **The run output** — step-by-step results: Doer → Judge → verdict, satisfaction score.
+2. **The run output**: step-by-step Doer and Judge entries from the stub runner, marked `evaluated: false`. No satisfaction score is computed.
 
 3. **The evidence JSONL** — append-only audit trail. Every decision logged. Tamper-evident.
 

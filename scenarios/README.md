@@ -65,7 +65,7 @@ done
 ```
 
 Output per run:
-- `out/runs/<run_id>.json` — full run record with step-by-step satisfaction scores
+- `out/runs/<run_id>.json` — full run record. The bundled runner is a stub: it records `evaluated: false` and produces no satisfaction scores
 - `out/evidence.jsonl` — append-only audit log with integrity hashes
 
 ## The Architecture Connection

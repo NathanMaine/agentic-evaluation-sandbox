@@ -23,6 +23,19 @@ def _read_structured_file(path: Path) -> Dict[str, Any]:
     return json.loads(text)
 
 
+# "version" and "author" are descriptive metadata, so they are not reported as ignored.
+_SCENARIO_KEYS = {"id", "title", "description", "roles", "steps", "version", "author"}
+_ROLE_KEYS = {"name", "description"}
+_STEP_KEYS = {"id", "goal"}
+
+
+def _ignored_fields(data: Dict[str, Any]) -> List[str]:
+    ignored = {str(k) for k in data if k not in _SCENARIO_KEYS}
+    for key, known in (("roles", _ROLE_KEYS), ("steps", _STEP_KEYS)):
+        ignored |= {f"{key}[].{k}" for item in _mappings(data, key) for k in item if k not in known}
+    return sorted(ignored)
+
+
 def _text(data: Dict[str, Any], key: str, default: str, where: str = "") -> str:
     value = data.get(key)
     if value is None:
@@ -78,4 +91,5 @@ def load_scenario(path: Path) -> Scenario:
         description=_text(data, "description", ""),
         roles=roles,
         steps=steps,
+        ignored_fields=_ignored_fields(data),
     )
