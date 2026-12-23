@@ -45,6 +45,24 @@ def _entry_hash(body: Dict[str, Any]) -> str:
     return _sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8"))
 
 
+def _parse(line: bytes) -> Any:
+    """Return the parsed log line, or None if it cannot be parsed."""
+    try:
+        return json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _is_logged(existing: bytes, run_id: str) -> bool:
+    needle = json.dumps(run_id).encode("utf-8")  # cheap filter before parsing
+    for line in existing.splitlines():
+        if needle in line:
+            entry = _parse(line)
+            if isinstance(entry, dict) and entry.get("run_id") == run_id:
+                return True
+    return False
+
+
 def _chain_tip(existing: bytes, evidence_path: Path) -> str:
     """Return the prev_hash for the next entry appended after `existing`."""
     if not existing:
@@ -96,6 +114,11 @@ def write_run_artifacts(run: RunRecord, out_dir: Path) -> tuple[Path, Path]:
         log.seek(0)
         existing = log.read()
         prev_hash = _chain_tip(existing, evidence_path)
+        # The log, not the record file, is the history: a removed record does not free its id.
+        if _is_logged(existing, run.run_id):
+            raise ValueError(
+                f"run id {run.run_id!r} already exists in {evidence_path}; evidence is never overwritten"
+            )
         try:
             run_file = run_path.open("xb")
         except FileExistsError:

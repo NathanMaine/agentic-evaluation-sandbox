@@ -497,3 +497,20 @@ def test_yaml_merge_keys_may_still_override_merged_values(tmp_path):
     steps = load_scenario(path).steps
 
     assert [(s.id, s.goal) for s in steps] == [("b", "second"), ("a", "second")]
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["chained", "legacy"])
+def test_run_id_already_in_the_log_is_refused_even_without_its_record(tmp_path, legacy):
+    log = tmp_path / "evidence.jsonl"
+    if legacy:
+        log.write_text('{"run_id": "r1", "success": true}\n', encoding="utf-8")
+    else:
+        write_run_artifacts(_record("r1"), tmp_path)
+        (tmp_path / "runs" / "r1.json").unlink()
+    before = log.read_bytes()
+
+    with pytest.raises(ValueError, match="already"):
+        write_run_artifacts(_record("r1"), tmp_path)
+
+    assert log.read_bytes() == before
+    assert not (tmp_path / "runs" / "r1.json").exists()
