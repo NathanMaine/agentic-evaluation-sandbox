@@ -5,7 +5,7 @@
 
 This directory contains scenario files about **dark factory** (Level 5 autonomous software production) agent behavior.
 
-**Status:** the files describe what an evaluation should check. AES does not perform that evaluation yet. Its runner is a stub that executes no agent and judges nothing.
+**Status:** the dark factory files describe what an evaluation should check. AES does not perform that evaluation yet: it runs them with a stub that executes no agent and judges nothing. For a scenario that does run against a model, see [`local-model-audit.yaml`](./local-model-audit.yaml) and [Evaluate a Local Model](../README.md#evaluate-a-local-model).
 
 ## The Idea Behind Them
 

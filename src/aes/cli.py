@@ -4,8 +4,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from .evidence import verify_evidence, write_run_artifacts
+from .evidence import validate_run_id, verify_evidence, write_run_artifacts
 from .loader import load_scenario
+from .model_runner import ModelConfig, run_model_scenario
 from .runner import simulate_run
 
 
@@ -13,15 +14,47 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aes", description="Agentic Evaluation Sandbox CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_parser = subparsers.add_parser("run", help="Run a scenario with stubbed Doer/Judge")
+    run_parser = subparsers.add_parser("run", help="Run a scenario (stub unless a model is given)")
     run_parser.add_argument("--scenario", required=True, type=Path, help="Path to scenario YAML/JSON file")
     run_parser.add_argument("--out", default=Path("out"), type=Path, help="Output directory (default: out)")
     run_parser.add_argument("--run-id", default=None, help="Optional run identifier")
+    model = run_parser.add_argument_group("model run (OpenAI-compatible endpoint; without these, the stub runs)")
+    model.add_argument("--agent-url", help="Base URL, such as http://127.0.0.1:8080/v1")
+    model.add_argument("--agent-model", help="Model under test")
+    model.add_argument("--judge-url", help="Base URL for the judge (default: --agent-url)")
+    model.add_argument("--judge-model", help="Model that grades the replies")
+    model.add_argument("--max-tokens", type=int, default=2000, help="Limit per reply (default: 2000)")
+    model.add_argument("--timeout", type=float, default=300.0, help="Seconds to wait per reply (default: 300)")
 
     verify_parser = subparsers.add_parser("verify", help="Check the evidence log and run records for tampering")
     verify_parser.add_argument("--out", default=Path("out"), type=Path, help="Output directory (default: out)")
     verify_parser.add_argument("--expect-head", default=None, help="Head hash saved earlier; must still be in the chain")
     return parser
+
+
+def _printable(text: str) -> str:
+    """Escape text from a file or a model that could forge terminal output."""
+    return text if text.isprintable() else repr(text)
+
+
+def _model_config(args: argparse.Namespace) -> ModelConfig | None:
+    if not any((args.agent_url, args.agent_model, args.judge_url, args.judge_model)):
+        return None
+    if not (args.agent_url and args.agent_model and args.judge_model):
+        raise ValueError("a model run needs --agent-url, --agent-model and --judge-model")
+    return ModelConfig(
+        agent_url=args.agent_url,
+        agent_model=args.agent_model,
+        judge_url=args.judge_url or args.agent_url,
+        judge_model=args.judge_model,
+        max_tokens=args.max_tokens,
+        timeout=args.timeout,
+    )
+
+
+def _print_step(event: dict) -> None:
+    how = f" ({event['decided_by'].replace('_', ' ')})" if event["decided_by"] else ""
+    print(f"  {_printable(event['step_id'])}: {event['verdict'].upper()}{how}", file=sys.stderr, flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -30,15 +63,28 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         try:
+            config = _model_config(args)
             scenario = load_scenario(args.scenario)
-            run_record = simulate_run(scenario, run_id=args.run_id)
+            if config is None:
+                run_record = simulate_run(scenario, run_id=args.run_id)
+            else:
+                if args.run_id is not None:  # fail before minutes of model calls, not after
+                    validate_run_id(args.run_id)
+                    if (args.out / "runs" / f"{args.run_id}.json").exists():
+                        raise ValueError(f"run id {args.run_id!r} already exists; evidence is never overwritten")
+                run_record = run_model_scenario(scenario, config, run_id=args.run_id, on_step=_print_step)
             run_path, evidence_path = write_run_artifacts(run_record, args.out)
         except (OSError, ValueError) as exc:
             # Expected operator errors get one readable line; real bugs still raise.
-            print(f"aes: error: {' '.join(str(exc).split())}", file=sys.stderr)
+            print(f"aes: error: {_printable(' '.join(str(exc).split()))}", file=sys.stderr)
             return 2
         print(f"Run saved to {run_path}")
         print(f"Evidence appended to {evidence_path}")
+        if config is not None:
+            print(f"Result: {run_record.outputs['score']['reason']}")
+            if (config.judge_url, config.judge_model) == (config.agent_url, config.agent_model):
+                print("aes: warning: the agent graded its own replies", file=sys.stderr)
+            return 0
         warning = "aes: warning: stub run, no agent was evaluated; success=true only means the run completed."
         if scenario.ignored_fields:
             # Field names come from the file, so escape anything that could forge terminal output.

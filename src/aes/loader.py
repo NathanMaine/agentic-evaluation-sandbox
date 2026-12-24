@@ -117,7 +117,7 @@ def load_scenario(path: Path) -> Scenario:
         if step_id in seen_ids:
             raise ValueError(f"duplicate step id {step_id!r} at steps[{i}]")
         seen_ids.add(step_id)
-        steps.append(Step(id=step_id, goal=goal))
+        steps.append(Step(id=step_id, goal=goal, prompt=raw.get("prompt"), success_signal=raw.get("success_signal")))
 
     if not steps:
         raise ValueError("Scenario must include at least one step")
@@ -130,4 +130,6 @@ def load_scenario(path: Path) -> Scenario:
         steps=steps,
         ignored_fields=_ignored_fields(data),
         source_sha256=digest,
+        system_prompt=data.get("system_prompt"),
+        canaries=data.get("canaries"),
     )
