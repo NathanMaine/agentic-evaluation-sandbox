@@ -61,7 +61,7 @@ flowchart TB
 One run, including the ways it can stop:
 
 ```mermaid
-%%{init: {"sequence": {"width": 90, "actorMargin": 20}}}%%
+%%{init: {"sequence": {"width": 90, "actorMargin": 20, "diagramMarginX": 8}}}%%
 sequenceDiagram
     actor U as You
     participant C as cli.py
@@ -105,6 +105,25 @@ sequenceDiagram
 **Evidence chain.** Each log line holds the SHA-256 of its run record, the hash of the previous line and its own hash. The first line points to 64 zeros. Logs written before hashing existed are anchored by the first hashed line that follows them.
 
 **Limits of the chain.** It has no secret key, so someone who can rewrite the whole output directory can recompute it, or drop the newest entry with its record. Save the head hash printed by `aes verify` somewhere else and pass it back with `--expect-head`. `run` checks only the last line before appending; `aes verify` checks the whole log. If a run is killed between writing its record and its log line, `verify` fails; once the log holds at least one hashed entry it names the orphaned record, which you should inspect and move out of `runs/`. Writer locking uses `fcntl`, so concurrent runs into one directory are not protected on Windows.
+
+What `run` and `verify` do depends on the state of the output directory:
+
+```mermaid
+stateDiagram-v2
+    state "No log, or<br/>an empty one" as Empty
+    state "Only lines<br/>without hashes" as Unhashed
+    state "verify passes,<br/>run appends" as Good
+    state "verify fails,<br/>run still appends" as Behind
+    state "verify fails,<br/>run refuses" as Tail
+    [*] --> Empty
+    [*] --> Unhashed
+    Empty --> Good: run
+    Unhashed --> Good: run anchors<br/>the old lines
+    Good --> Behind: earlier line or<br/>a record changed
+    Good --> Tail: last line edited<br/>or cut short
+```
+
+`verify` also exits `1` in the two starting states, because nothing is chained yet. A removed or orphaned run record counts as a changed one. The tool does not repair a damaged log; restoring the original bytes does. A log with every hash removed looks like one written before hashing, so the next `run` anchors it and `verify` passes again, noting the unhashed entries. A saved head hash passed with `--expect-head` catches that.
 
 ## Visual Walkthrough
 
@@ -231,7 +250,7 @@ steps:
 
 - Every step needs a non-empty text `goal` (quote numbers).
 - Step ids must be unique. A missing id becomes `step-<n>`.
-- A key may not repeat within a mapping. Keys merged with YAML `<<` may be overridden; to merge several mappings use `<<: [*a, *b]`, not two `<<` keys.
+- A text key may not repeat within a mapping. Keys merged with YAML `<<` may be overridden; to merge several mappings use `<<: [*a, *b]`, not two `<<` keys.
 - Run ids use letters, digits, `.`, `_` and `-`, and are used once per output directory.
 
 Bundled scenarios are in [scenarios/](scenarios/): a minimal example, an enterprise audit and three [Dark Factory scenarios](scenarios/README.md). [DEPLOY.md](DEPLOY.md) has a script that runs the three.

@@ -2,7 +2,7 @@
 
 Audit date: 2026-12-23. Baseline commit: `2942e04`. Remediation merged into `main` in [PR #1](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/1) (merge commit `bf0d9c3`).
 
-Sections 1 to 7 record run 1. Run 2 starts at section 8 and uses the same completion contract (section 1).
+Sections 1 to 7 record run 1. Run 2 starts at section 8 and run 3 at section 13. Both use the same completion contract (section 1).
 
 ## 1. Platform Intent and Definition of Good and Successful Completion
 
@@ -193,3 +193,77 @@ The runs above were on macOS. GitHub Actions (Linux, Python 3.11) has since pass
 1. OD-1 and OD-2: what a stub run should report, and whether to build a real Judge.
 2. AES-10: CI runs only tests, only on 3.11. Add lint, type and Python version gates.
 3. AES-23: cover Ctrl-C rollback.
+
+## 13. Run 3: Baseline
+
+Baseline commit: `3c50ae1` (`main`). New since run 2: `scripts/demo/` (leak scanner, demo capture, harness), `tests/test_demo_leak_scan.py` and the demo media, none of which had been audited. `src/` is unchanged since run 2.
+
+| Check | Command | Result |
+|---|---|---|
+| Tests, Python 3.12.8, PyYAML 6.0.3 | `pytest -q -p no:cacheprovider` | 148 passed |
+| Tests, fresh venv and clone, Python 3.11.13, PyYAML 6.0.5 | same | 147 passed, 1 skipped (the OCR test needs Pillow, which `.[dev]` does not install) |
+| Tests, fresh venv and clone, Python 3.10.22, PyYAML 6.0.5 | same | 147 passed, 1 skipped |
+| Lint | `ruff check src tests scripts` | clean |
+| Types | `mypy src` | clean, 7 source files |
+| Types, demo scripts (not part of earlier baselines) | `mypy scripts/demo/leak_scan.py scripts/demo/run_demo_capture.py` | 1 error: no stubs or module for the optional `imageio_ffmpeg` import |
+| Privacy scan | `python3 -B scripts/demo/leak_scan.py` | 80 paths, 0 findings |
+| CI on the baseline commit | GitHub Actions | success |
+
+## 14. Run 3: Findings
+
+No P0 or P1 gap was found. The new findings are below. All rows except AES-29 were reproduced by running the code. Line numbers refer to the baseline commit.
+
+| ID | Severity | Status | Category | Location | Gap / Failure Mode | Proposed Fix | Verification Method |
+|---|---|---|---|---|---|---|---|
+| AES-26 | P2 | DEFERRED | Unbounded input | `src/aes/loader.py:24-35` | A scenario under 500 bytes built from nested YAML merge keys took 4.2 s and 220 MiB to load. Each further level multiplies the work by about ten, so a slightly larger file can exhaust memory. Nothing is written. | Cap the number of merged entries and refuse beyond it. | Loader test expecting a refusal |
+| AES-27 | P2 | DEFERRED | Silent failure | `scripts/demo/leak_scan.py:85-94`, `:113-114` | A UTF-16 text file holding a home path and a private address scans clean: any file with NUL bytes is treated as binary, and only block-listed names are searched in UTF-16. No tracked text file is UTF-16 today. | Decode by byte-order mark, or report an unreadable text file as a finding. | Planted-leak test |
+| AES-28 | P3 | DEFERRED | Verification blind spot | `scripts/demo/leak_scan.py:110-125`, `:184` | Local identifiers shorter than 4 characters are dropped from the block list without a note. File names are not scanned, only contents. | Say which identifier categories were skipped; scan relative path names. | Scanner tests |
+| AES-29 | P3 | DEFERRED | Verification blind spot | `scripts/demo/run_demo_capture.py:234`; `.github/workflows/ci.yml:14-23` | The capture script has no automated test and CI runs neither it nor the leak scan, so either can break unnoticed. A manual run on a throwaway clone passed and reproduced the committed media unchanged. | Run the leak scan in CI; add a capture smoke test that skips without Playwright. | CI run |
+| AES-30 | P3 | DEFERRED | Silent failure | `src/aes/loader.py:24-35` | Two spellings of one non-text key (`yes` and `true`, `1` and `0x1`) are accepted and the last value wins. The runner reads only text keys, so no used field is lost. | Compare constructed key values. | Loader test |
+
+### Deferred items from earlier runs, rechecked
+
+| ID | Severity | Status | Evidence on the current code |
+|---|---|---|---|
+| AES-08 | P2 | DEFERRED (OD-2) | Scoring and reports still do not exist. `README.md:281-288` now says so; `scenarios/README.md:38-46` and `:75` still describe Judge scoring as part of the harness. |
+| AES-09 | P2 | RESOLVED by `bb6b6cb` | The README says the ADK wrapper is not included, and the placeholder example is gone. |
+| AES-10 | P2 | DEFERRED | CI still runs only tests, only on 3.11. |
+| AES-11 | P3 | RESOLVED by `bb6b6cb` | The mismatched example run record is gone; the README data class fields match `models.py`. |
+| AES-13 | P3 | DEFERRED | The record is still written in place (`src/aes/evidence.py:136`). Checked by reading the code. |
+| AES-14 | P3 | DEFERRED | `.specify/memory/constitution.md` is still the unfilled template. |
+| AES-15 | P3 | DEFERRED | Each run still reads the whole log (`src/aes/evidence.py:128`). Checked by reading the code. |
+| AES-19 | P3 | DEFERRED | Reproduced: `verify` raises `RecursionError` on a deeply nested line. |
+| AES-20 | P3 | DEFERRED | Reproduced: empty scenario id, title and step id are accepted. |
+| AES-21 | P3 | DEFERRED | Reproduced: a `.json` file with a byte-order mark is refused with a clear message. |
+| AES-22 | P3 | DEFERRED | Reproduced: `id: 010` is recorded as `8` and `title: off` as `False`. A `!!set` or `!!binary` id is recorded in Python text form. |
+| AES-23 | P2 | DEFERRED | Narrowing both `except BaseException` handlers to `except Exception` still leaves all 148 tests passing. |
+| AES-24 | P3 | DEFERRED | Writing a wrong `scenario_id` to the log, or an empty step goal to the record, still passes all tests. `tests/test_aes_cli.py:67` fails before a record exists, so it does not exercise the rollback; two other tests do. |
+| AES-25 | P3 | DEFERRED | Reproduced: with an empty log, `verify` does not name the orphaned record; argument errors print usage plus the error. |
+
+## 15. Run 3: Selected Batch
+
+None. The batch is limited to P0 and P1 gaps and this run found none, so no application code, test or script changed. The two highest new items stay at P2: AES-26 only stalls the operator's own process and writes nothing, and AES-27 needs a file encoding that no tracked text file or repository tool produces.
+
+### Deferred backlog
+AES-26 to AES-30, and every row marked DEFERRED in the table above.
+
+### Open product decisions
+OD-1, OD-2 and OD-3 (section 4) are all still open. The other repository that OD-2 mentions is now described in `README.md:290` as private; it was not verified.
+
+## 16. Run 3: Final Health
+
+| Check | Baseline | Final |
+|---|---|---|
+| Tests, Python 3.12.8, PyYAML 6.0.3 | 148 passed | 148 passed |
+| Tests, fresh venv, Python 3.11.13 and 3.10.22, PyYAML 6.0.5 | 147 passed, 1 skipped each | 147 passed, 1 skipped each |
+| `ruff check src tests scripts` | clean | clean |
+| `mypy src` | clean | clean |
+| Privacy scan | 0 findings | 0 findings |
+| 5 shipped scenarios plus 60 parallel runs into one directory, then `verify` | n/a | 65 entries verified |
+| 20 processes racing for one run id | n/a | 1 succeeded, 19 refused |
+
+The runs above were on macOS. No independent review was run, as no code changed.
+
+### Residual risk
+- The residual risks in sections 6 and 12 still apply.
+- AES-26 (resource exhaustion) and AES-27 (scanner gap) are described here and are still open.
