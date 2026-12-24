@@ -12,9 +12,9 @@ description: |
   descriptions of how a real user would use the software, stored outside the
   codebase, evaluated by LLM-as-judge.
 
-  This scenario operationalizes that pattern. The agent builds against the spec.
-  The Judge evaluates against these hidden scenarios. The agent never sees the
-  evaluation criteria during development.
+  This scenario describes that pattern. The agent builds against the spec and
+  the Judge evaluates against scenarios the agent never sees. This copy is
+  public: to use it that way, keep your own copy outside the agent's reach.
 
 roles:
   - name: Doer
@@ -106,6 +106,5 @@ evaluation:
     Aggregate score = (satisfied + 0.5 * partial) / total_trajectories
   note: |
     This is the core anti-reward-hacking mechanism. The agent builds against
-    the spec. The Judge evaluates against these hidden trajectories.
-    The agent never sees these scenarios during development.
-    Cannot game what it cannot see.
+    the spec. The Judge evaluates against trajectories the agent has not seen,
+    so it cannot game them. That holds only for a private copy of this file.

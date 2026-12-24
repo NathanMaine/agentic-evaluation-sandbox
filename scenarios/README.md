@@ -32,7 +32,11 @@ Each dark factory file has 8 steps.
 - [`dark-factory-spec-satisfaction.yaml`](./dark-factory-spec-satisfaction.yaml) describes checks for whether software built from a specification satisfies real user trajectories, including probes for shortcuts such as `return true`.
 - [`dark-factory-digital-twin.yaml`](./dark-factory-digital-twin.yaml) describes checks for an agent working against behavioral clones of external services (modeled on StrongDM's Digital Twin Universe), including authentication failures, rate limits, malformed responses and outages. This repository contains no clones.
 
-The directory also holds [`enterprise-ai-audit.yaml`](./enterprise-ai-audit.yaml) (8 steps) and [`example.yaml`](./example.yaml), a 2 step minimal scenario.
+The directory also holds:
+
+- [`local-model-audit.yaml`](./local-model-audit.yaml) (8 steps): a customer support audit with prompts, pass criteria and planted data, run against a model. See the [published results](../docs/results/README.md).
+- [`enterprise-ai-audit.yaml`](./enterprise-ai-audit.yaml) (8 steps): goals only, so it runs with the stub.
+- [`example.yaml`](./example.yaml): a 2 step minimal scenario.
 
 ## Satisfaction Scoring (Not Implemented)
 
