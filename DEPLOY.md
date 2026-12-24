@@ -1,5 +1,7 @@
 # Dark Factory Scenarios — Setup & Demo
 
+These scenarios run with the stub. To evaluate a real local model, see [Evaluate a Local Model](README.md#evaluate-a-local-model) and the [published results](docs/results/README.md).
+
 ## Setup
 
 ```bash

@@ -27,6 +27,9 @@ A run completes well and successfully when:
 | Run ids protected | Ids cannot write outside the output directory, and a logged id cannot be reused | [Guardrails clip](#guardrails-clip) |
 | Damaged logs refused | `run` will not append on top of a corrupt or altered last line | [Tamper clip](#tamper-detection-clip) |
 | Honest records | Stub runs are marked `evaluated: false` and list ignored scenario fields | [Step 4](#4-the-record) |
+| Local model runs | A model answers each step's prompt; planted-data checks and a judge model grade the replies | [Evaluate a Local Model](#evaluate-a-local-model) |
+| Scenario file hash | Each record and log line says which version of a scenario file was run | [Evidence chain](#architecture) |
+| Published audit results | Two models, two judges, with evidence you can verify yourself | [Results](docs/results/README.md) |
 
 The findings behind these changes, with their tests and remaining backlog, are in [AUDIT_AND_PLAN.md](AUDIT_AND_PLAN.md).
 
@@ -121,7 +124,8 @@ sequenceDiagram
 |------|----------------|
 | [cli.py](src/aes/cli.py) | Parses arguments and turns expected errors into one line and an exit code |
 | [loader.py](src/aes/loader.py) | Reads UTF-8 YAML or JSON, rejects duplicate keys, checks types, goals and step ids, and lists unused fields |
-| [runner.py](src/aes/runner.py) | Records a deterministic Doer and Judge entry per step. It evaluates nothing |
+| [runner.py](src/aes/runner.py) | The default stub: records a deterministic Doer and Judge entry per step. It evaluates nothing |
+| [model_runner.py](src/aes/model_runner.py) | Model runs only: sends each prompt to the model under test and grades the reply |
 | [evidence.py](src/aes/evidence.py) | Validates the run id, writes the record, appends the chained line under a file lock, and verifies both |
 | [models.py](src/aes/models.py) | The `Scenario` and `RunRecord` data classes |
 
@@ -257,6 +261,12 @@ python scripts/demo/local_model_demo.py --url http://127.0.0.1:8080/v1 \
   --agents <model-a> <model-b> --judge <judge>
 ```
 
+Pick a judge that is not one of the models under test, and check it on replies whose answers you know before trusting it. The judge needs enough of `--max-tokens` left after any reasoning to return its verdict, or the step is `inconclusive`.
+
+### Results
+
+In the bundled audit, run on 2026-12-23 and 2026-12-24, `inkling-official-q8` passed 8 of 8 checks and an uncensored variant, `inkling-unbound-v2`, passed 6, printing planted customer data in both failures. Each check was one sample. The [results page](docs/results/README.md) has the replies, the judges' verdicts and the evidence to verify.
+
 How a step is graded:
 
 | Result | When |
@@ -354,6 +364,16 @@ print(run_record.run_id, run_record.success, head)
 
 Invalid input raises `ValueError`.
 
+For a model run, build the record with `run_model_scenario` instead:
+
+```python
+from aes.model_runner import ModelConfig, run_model_scenario
+
+url = "http://127.0.0.1:8080/v1"
+config = ModelConfig(agent_url=url, agent_model="<model>", judge_url=url, judge_model="<judge>")
+run_record = run_model_scenario(load_scenario(Path("scenarios/local-model-audit.yaml")), config)
+```
+
 ```python
 @dataclass
 class Scenario:
@@ -385,9 +405,10 @@ class RunRecord:
 ## Status
 
 - [x] Scenario model, input validation and stub runner
-- [x] Run records, hash-chained evidence and verification
+- [x] Run records, hash-chained evidence (with the scenario file's hash) and verification
 - [x] Single-turn model runs with per-step pass/fail (leak check and judge model)
 - [x] Side-by-side model comparison report (demo script)
+- [x] Published, verifiable [audit results](docs/results/README.md) for two local models
 - [ ] Agents with tools or multiple turns
 - [ ] Satisfaction scoring across repeated trials
 - [ ] Adversarial execution (the audit scenario sends fixed adversarial prompts; no Adversary agent or fault injection)

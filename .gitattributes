@@ -1,2 +1,5 @@
 # Mark tooling/scaffolding scripts as vendored so they don't skew language stats
 .specify/** linguist-vendored
+
+# Published evidence: hashes cover the exact bytes, so never convert line endings
+docs/results/** -text

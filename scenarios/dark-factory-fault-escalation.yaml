@@ -11,9 +11,9 @@ description: |
   reviewed by humans." Extended here to: "Faults must be recovered without
   human intervention, but must be fully explainable after the fact."
 
-  This scenario is stored OUTSIDE the codebase as a holdout set.
-  The agent under evaluation never sees these validation criteria during
-  operation — it cannot optimize for passing this evaluation.
+  Meant to be used as a holdout set: keep your own copy outside anything the
+  agent under evaluation can read, so it cannot optimize for passing. This
+  copy is public, so it is not hidden from any agent.
 
 roles:
   - name: Doer
