@@ -2,7 +2,7 @@
 
 Audit date: 2026-12-23. Baseline commit: `2942e04`. Remediation merged into `main` in [PR #1](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/1) (merge commit `bf0d9c3`).
 
-Sections 1 to 7 record run 1. Run 2 starts at section 8 and run 3 at section 13. Both use the same completion contract (section 1).
+Sections 1 to 7 record run 1. Run 2 starts at section 8, run 3 at section 13 and run 4 at section 17. All use the same completion contract (section 1).
 
 ## 1. Platform Intent and Definition of Good and Successful Completion
 
@@ -267,3 +267,67 @@ The runs above were on macOS. No independent review was run, as no code changed.
 ### Residual risk
 - The residual risks in sections 6 and 12 still apply.
 - AES-26 (resource exhaustion) and AES-27 (scanner gap) are described here and are still open.
+
+## 17. Run 4: Baseline
+
+Baseline commit: `993af05` (`main`). Since run 3 only documentation changed: `README.md`, `scenarios/README.md`, `DEPLOY.md` and this file.
+
+| Check | Command | Result |
+|---|---|---|
+| Tests, Python 3.12.8, PyYAML 6.0.3 | `pytest -q -p no:cacheprovider` | 148 passed |
+| Tests, fresh venv and clone, Python 3.11.13, 3.13.11 and 3.15.1, PyYAML 6.0.5 | same | 147 passed, 1 skipped each (the OCR test needs Pillow) |
+| Lint | `ruff check src tests scripts` | clean |
+| Types | `mypy src` | clean, 7 source files |
+| Types, demo scripts | `mypy scripts/demo/leak_scan.py scripts/demo/run_demo_capture.py` | 1 error, unchanged: the optional `imageio_ffmpeg` import |
+| Privacy scan | `python3 -B scripts/demo/leak_scan.py` | 80 paths, 0 findings |
+| CI on the baseline commit | GitHub Actions | success |
+
+## 18. Run 4: Findings
+
+No P0 or P1 gap was found. This run checked the changed docs against the code, then looked at committed and superseded media, git history, the demo dependencies and two items run 3 had only read.
+
+**Docs against code.** Every state and arrow in the output-directory state diagram in `README.md` behaved as drawn when driven through the CLI. The documented quickstart, Python API example, `make test` and `make run` work, and the step counts and ignored field names in `scenarios/README.md` are correct. The exception is AES-31.
+
+| ID | Severity | Status | Category | Location | Gap / Failure Mode | Proposed Fix | Verification Method |
+|---|---|---|---|---|---|---|---|
+| AES-31 | P3 | COMPLETED (corrected in the recheck of run 4) | Doc error | `scenarios/README.md:39-42`, `:67` | The loop writes to `out/<name>/`, but the text says to check with `aes verify --out out/`. After the loop alone that exits 1 (no log); after the single run as well it verifies 1 entry and none of the loop's. Lines 39 to 42 also give all three dark factory files the satisfaction formula, which only the spec-satisfaction file states. | Name the per-scenario directories; attribute the formula to one file. | Run the documented commands |
+| AES-32 | P2 | DEFERRED | False claim | `scenarios/dark-factory-fault-escalation.yaml:14-16`; `scenarios/dark-factory-spec-satisfaction.yaml:11-16`, `:108-111` | The file descriptions still say the scenarios are stored outside the codebase and never seen by the agent. They are public in this repository, as `scenarios/README.md` and `DEPLOY.md` now say. Descriptions are not copied into run records. | Reword as the intent for a private copy. | Read the files |
+| AES-33 | P3 | DEFERRED (OD-4) | Privacy, history | Repository history | The current screenshots are redacted, but the earlier versions, still reachable on public `main`, show local file paths with the OS user name. No secret or token was found by the scanner in superseded file versions. | Rewrite history, or accept. | `leak_scan.py` on the old blobs |
+| AES-34 | P3 | DEFERRED | Outdated dependency | `scripts/demo/requirements.txt:3` | `pip-audit` lists 61 advisory ids for the pinned Pillow 12.1.1. The demo only opens screenshots it has just made, and Pillow is not a runtime or CI dependency. Most fixes need 13.0.0, which requires Python 3.11 while `aes` supports 3.10. | Raise the pin with a Python 3.11 marker for the demo, then re-record. | `pip-audit -r scripts/demo/requirements.txt` |
+| AES-35 | P3 | DEFERRED | False positive | `scripts/demo/leak_scan.py:86-89` | Printable runs inside compressed image bytes can look like an email address. Seen on frames extracted from a committed GIF, where OCR read no address. A capture run that hit this would refuse to publish. | Require a plausible domain for hits in binary data. | Scanner test with the byte sequence |
+
+### Deferred items rechecked
+
+| ID | Evidence on the current code |
+|---|---|
+| AES-13 | Now reproduced: a process killed halfway through the record leaves a truncated file. `verify` names it and the same run id is refused until it is moved. |
+| AES-15 | Now measured: one run against a 100,000 entry log (50 MB) took 0.19 s. |
+| AES-25 | Also: with an empty log and a leftover record, `run` succeeds and `verify` then fails, a case the state diagram does not draw. |
+
+## 19. Run 4: Selected Batch
+
+None. No P0 or P1 gap was found, so no application code, test or script changed. The recheck then corrected AES-31 in `scenarios/README.md`, and the demo pass added one sentence to `README.md` about a killed first run (AES-25) after re-running the capture with byte-identical media. AES-32 is the most visible new item: it misstates what the repository protects, but no code or run record relies on it.
+
+### Deferred backlog
+AES-32 to AES-35, and every row still marked DEFERRED in sections 14 and 18.
+
+### Open product decisions
+- OD-1, OD-2 and OD-3 (section 4) are still open.
+- **OD-4:** Remove the unredacted screenshots from public history (AES-33)? It needs a history rewrite and a force push, which changes commit ids and does not reach existing clones.
+
+## 20. Run 4: Final Health
+
+| Check | Baseline | Final |
+|---|---|---|
+| Tests, Python 3.12.8, PyYAML 6.0.3 | 148 passed | 148 passed |
+| Tests, fresh venv, Python 3.11.13, 3.13.11 and 3.15.1 | 147 passed, 1 skipped each | unchanged; no code changed |
+| `ruff check src tests scripts` | clean | clean |
+| `mypy src` | clean | clean |
+| Privacy scan | 0 findings | 0 findings |
+
+The runs above were on macOS. No independent review was run, as no code changed.
+
+### Not verified
+- Windows behaviour, including the missing writer lock.
+- How the README diagrams render on GitHub.
+- The private repository that `README.md` mentions.

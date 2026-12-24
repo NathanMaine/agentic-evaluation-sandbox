@@ -123,7 +123,7 @@ stateDiagram-v2
     Good --> Tail: last line edited<br/>or cut short
 ```
 
-`verify` also exits `1` in the two starting states, because nothing is chained yet. A removed or orphaned run record counts as a changed one. The tool does not repair a damaged log; restoring the original bytes does. A log with every hash removed looks like one written before hashing, so the next `run` anchors it and `verify` passes again, noting the unhashed entries. A saved head hash passed with `--expect-head` catches that.
+`verify` also exits `1` in the two starting states, because nothing is chained yet. The arrow from an empty log assumes `runs/` holds no leftover record: after a killed first run, the next `run` appends, but `verify` then fails and names that record until you move it out of `runs/`. A removed or orphaned run record counts as a changed one. The tool does not repair a damaged log; restoring the original bytes does. A log with every hash removed looks like one written before hashing, so the next `run` anchors it and `verify` passes again, noting the unhashed entries. A saved head hash passed with `--expect-head` catches that.
 
 ## Visual Walkthrough
 
