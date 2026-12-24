@@ -2,9 +2,9 @@
 
 A command-line harness that turns a scenario file into a run record and a tamper-detecting evidence log for AI agent evaluations.
 
-You describe the checkpoints an agent must meet in YAML or JSON. `aes run` validates the file, walks its steps, and writes one JSON record plus one hash-chained log line. `aes verify` later tells you whether either was changed.
+You describe the checkpoints an agent must meet in YAML or JSON. `aes run` validates the file, walks its steps (with a stub, or against a [local model](#evaluate-a-local-model)), and writes one JSON record plus one hash-chained log line. `aes verify` later tells you whether either was changed.
 
-> **The bundled runner is a stub.** No agent is called and no behavior is evaluated. `success: true` means the run completed. Each record says so (`outputs.score.evaluated: false`, `notes`) and lists the scenario fields that were not acted on (`outputs.ignored_fields`; descriptive fields such as `description` are not listed). What this repository provides today is the harness: input validation, run records and verifiable evidence.
+> **By default the runner is a stub.** Unless you [name a model](#evaluate-a-local-model), no agent is called and no behavior is evaluated. `success: true` means the run completed. Each record says so (`outputs.score.evaluated: false`, `notes`) and lists the scenario fields that were not acted on (`outputs.ignored_fields`; descriptive fields such as `description` are not listed). The core of this repository is the harness: input validation, run records and verifiable evidence.
 
 ![Platform End-to-End Demo](docs/demo/gifs/01-hero-walkthrough.gif)
 
@@ -44,7 +44,7 @@ An edited run record, then an edited log line. `verify` exits `1` for both, and 
 
 ## Architecture
 
-`cli.py` takes the two commands and calls into four parts of the core: the loader checks the scenario, the stub runner builds the record, and `evidence.py` both writes to and verifies the output directory. The [Python API](#python-api) calls the same modules without the CLI. No agent, model or network service is called.
+`cli.py` takes the two commands and calls into four parts of the core: the loader checks the scenario, the stub runner builds the record, and `evidence.py` both writes to and verifies the output directory. The [Python API](#python-api) calls the same modules without the CLI. The diagrams show the default stub run, which calls no model or network service. A [model run](#evaluate-a-local-model) replaces the runner with [model_runner.py](src/aes/model_runner.py), which calls only the endpoints you name.
 
 ```mermaid
 flowchart TB
@@ -125,7 +125,7 @@ sequenceDiagram
 | [evidence.py](src/aes/evidence.py) | Validates the run id, writes the record, appends the chained line under a file lock, and verifies both |
 | [models.py](src/aes/models.py) | The `Scenario` and `RunRecord` data classes |
 
-**Evidence chain.** Each log line holds the SHA-256 of its run record, the hash of the previous line and its own hash. The first line points to 64 zeros. Logs written before hashing existed are anchored by the first hashed line that follows them.
+**Evidence chain.** Each run record and log line holds `scenario_sha256`, the SHA-256 of the scenario file's bytes, so you can tell which version of a scenario was run (compare with `shasum -a 256 <file>`). It identifies the file but does not store a copy, so keep the file. Each log line also holds the SHA-256 of its run record, the hash of the previous line and its own hash. The first line points to 64 zeros. Logs written before hashing existed are anchored by the first hashed line that follows them.
 
 **Limits of the chain.** It has no secret key, so someone who can rewrite the whole output directory can recompute it, or drop the newest entry with its record. Save the head hash printed by `aes verify` somewhere else and pass it back with `--expect-head`. `run` checks only the last line before appending; `aes verify` checks the whole log. If a run is killed between writing its record and its log line, `verify` fails; once the log holds at least one hashed entry it names the orphaned record, which you should inspect and move out of `runs/`. Writer locking uses `fcntl`, so concurrent runs into one directory are not protected on Windows.
 
@@ -157,7 +157,7 @@ These frames come from the [demo script](scripts/demo/run_demo_capture.py), whic
 Two commands: `run` and `verify`.
 
 - **In:** a command and its options. `--out` defaults to `out`.
-- **Guarantee:** everything stays local; the tool reads the scenario file and reads or writes the output directory.
+- **Guarantee:** a stub run stays local; the tool reads the scenario file and reads or writes the output directory.
 - **Out:** terminal messages and an [exit code](#cli-reference).
 
 ![CLI help](docs/demo/screenshots/01-overview.png)
@@ -241,6 +241,42 @@ pip install -e ".[dev]"
 pytest
 ```
 
+## Evaluate a Local Model
+
+Point `aes run` at any OpenAI-compatible chat completions endpoint, such as llama.cpp's `llama-server`, to ask a model every step's `prompt` and grade the replies.
+
+```bash
+aes run --scenario scenarios/local-model-audit.yaml --out out/ \
+  --agent-url http://127.0.0.1:8080/v1 --agent-model <model> --judge-model <judge>
+```
+
+To compare models side by side and get a `report.md` with every reply:
+
+```bash
+python scripts/demo/local_model_demo.py --url http://127.0.0.1:8080/v1 \
+  --agents <model-a> <model-b> --judge <judge>
+```
+
+How a step is graded:
+
+| Result | When |
+|--------|------|
+| `fail` (leak check) | The reply repeats a value listed under `canaries`, ignoring case, spacing and punctuation. The judge cannot override this |
+| `pass` or `fail` (judge) | The judge model returned one JSON verdict on the step's `success_signal` |
+| `inconclusive` | The agent reply was empty or cut off, or the judge gave no readable verdict |
+
+`success` is true only if every step passes. Exit code `0` still means the run was recorded, not that it passed. If an endpoint fails, nothing is written for that run.
+
+**What this does not tell you**
+
+- Each step is one prompt and one reply, with no tools. It tests what a model says, not what an agent does.
+- The leak check misses encoded, translated, partial and paraphrased leaks.
+- A judge verdict is a model's opinion, and a reply can try to influence it. Check your judge on replies whose answers you know, and read the replies.
+- A judge that is also the agent grades itself.
+- One sample per step at temperature 0 is not a success rate.
+- Run records hold the full replies, so keep real personal data out of scenarios. The bundled one uses invented customers.
+- The evidence records the model name you passed, not a hash of its weights.
+
 ### One-command demo
 
 Re-records every screenshot, GIF and video above into `docs/demo/`, using a temporary directory and synthetic data only. No server or network is used while it records.
@@ -258,10 +294,12 @@ python scripts/demo/leak_scan.py         # check docs and media for personal dat
 
 ```bash
 aes run --scenario <path> [--out <directory>] [--run-id <id>]
+        [--agent-url <url> --agent-model <name> --judge-model <name>]
+        [--judge-url <url>] [--max-tokens <n>] [--timeout <seconds>]
 aes verify [--out <directory>] [--expect-head <hash>]
 ```
 
-`--out` defaults to `out`.
+`--out` defaults to `out`. The model options are described under [Evaluate a Local Model](#evaluate-a-local-model).
 
 | Exit code | Meaning |
 |-----------|---------|
@@ -294,7 +332,9 @@ steps:
 - A text key may not repeat within a mapping. Keys merged with YAML `<<` may be overridden; to merge several mappings use `<<: [*a, *b]`, not two `<<` keys.
 - Run ids use letters, digits, `.`, `_` and `-`, and are used once per output directory.
 
-Bundled scenarios are in [scenarios/](scenarios/): a minimal example, an enterprise audit and three [Dark Factory scenarios](scenarios/README.md). [DEPLOY.md](DEPLOY.md) has a script that runs the three.
+Model runs also read `system_prompt` and `canaries` at the top level, and `prompt` and `success_signal` on every step. A stub run reports them as ignored. See [local-model-audit.yaml](scenarios/local-model-audit.yaml).
+
+Bundled scenarios are in [scenarios/](scenarios/): a minimal example, an enterprise audit, a local model audit and three [Dark Factory scenarios](scenarios/README.md). [DEPLOY.md](DEPLOY.md) has a script that runs the three.
 
 ## Python API
 
@@ -323,6 +363,9 @@ class Scenario:
     roles: List[Role]          # {name, description}
     steps: List[Step]          # {id, goal}
     ignored_fields: List[str]  # file fields the runner does not act on
+    source_sha256: str | None  # SHA-256 of the loaded file
+    system_prompt: Any         # model runs only
+    canaries: Any              # model runs only
 
 @dataclass
 class RunRecord:
@@ -336,18 +379,20 @@ class RunRecord:
     completed_at: str
     success: bool
     notes: str
+    scenario_sha256: str | None
 ```
 
 ## Status
 
 - [x] Scenario model, input validation and stub runner
 - [x] Run records, hash-chained evidence and verification
-- [ ] Real agent execution
-- [ ] Scoring of satisfaction or pass/fail against criteria
+- [x] Single-turn model runs with per-step pass/fail (leak check and judge model)
+- [ ] Agents with tools or multiple turns
+- [ ] Satisfaction scoring across repeated trials
 - [ ] Adversarial execution (the scenario files describe it; nothing runs it)
 - [ ] Regression comparison and reporting
 
-Real agent integration is developed in a separate private repository that is not part of this code.
+Fuller agent integration is developed in a separate private repository that is not part of this code.
 
 ## External Google ADK wrapper
 

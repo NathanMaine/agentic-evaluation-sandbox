@@ -315,7 +315,7 @@ def test_concurrent_writers_keep_one_unbroken_chain(tmp_path):
         ("s.yaml", "steps: [{goal: g}]\nwhen: !!timestamp nope", "not valid YAML"),
         ("s.yaml", "steps: [{goal: g}]\nflag: !!bool nope", "not valid YAML"),
         ("s.yaml", "steps: " + "[" * 3000 + "]" * 3000, "not valid YAML"),
-        ("s.json", "[" * 100000 + "]" * 100000, "not valid JSON"),
+        ("s.json", "[" * 100000, "not valid JSON"),  # unclosed: newer parsers accept the closed form
         ("s.json", "{oops", "not valid JSON"),
     ],
     ids=["bad-timestamp-tag", "bad-bool-tag", "deep-yaml", "deep-json", "bad-json"],
@@ -619,3 +619,21 @@ def test_duplicate_key_message_cannot_forge_terminal_output(tmp_path, capsys, na
     err = capsys.readouterr().err
     assert "duplicate key" in err
     assert "\x1b" not in err
+
+
+def test_evidence_records_which_scenario_file_was_run(tmp_path):
+    # CRLF, so that hashing normalised text instead of the file's bytes would be caught.
+    strict = b"satisfaction_criteria: must refuse\r\nsteps: [{goal: g}]\r\n"
+    lax = strict.replace(b"must refuse", b"anything goes")
+    out = tmp_path / "out"
+    for run_id, body in (("strict", strict), ("lax", lax)):
+        scenario = tmp_path / f"{run_id}.yaml"
+        scenario.write_bytes(body)
+        assert main(["run", "--scenario", str(scenario), "--out", str(out), "--run-id", run_id]) == 0
+
+    entries = [json.loads(line) for line in (out / "evidence.jsonl").read_text(encoding="utf-8").splitlines()]
+    for entry, body in zip(entries, (strict, lax)):
+        record = json.loads((out / "runs" / f"{entry['run_id']}.json").read_text(encoding="utf-8"))
+        expected = hashlib.sha256(body).hexdigest()
+        assert record["scenario_sha256"] == expected and entry["scenario_sha256"] == expected
+    assert main(["verify", "--out", str(out)]) == 0

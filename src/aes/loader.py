@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -44,16 +45,19 @@ def _unique_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
     return result
 
 
-def _read_structured_file(path: Path) -> Dict[str, Any]:
+def _read_structured_file(path: Path) -> Tuple[Any, str]:
+    """Return the parsed file and the SHA-256 of the exact bytes that were parsed."""
+    raw = path.read_bytes()
     try:
-        text = path.read_text(encoding="utf-8")
+        text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError as exc:
         raise ValueError(f"{path} is not UTF-8 text: {exc}") from exc
+    digest = hashlib.sha256(raw).hexdigest()
     use_yaml = path.suffix.lower() in {".yaml", ".yml"}
     try:
         if use_yaml:
-            return yaml.load(text, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
-        return json.loads(text, object_pairs_hook=_unique_object)
+            return yaml.load(text, Loader=_UniqueKeyLoader), digest  # a SafeLoader subclass
+        return json.loads(text, object_pairs_hook=_unique_object), digest
     except Exception as exc:  # parsers also raise KeyError, AttributeError and RecursionError
         raise ValueError(f"{path} is not valid {'YAML' if use_yaml else 'JSON'} ({type(exc).__name__}): {exc}") from exc
 
@@ -91,7 +95,7 @@ def _mappings(data: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
 
 
 def load_scenario(path: Path) -> Scenario:
-    data = _read_structured_file(path)
+    data, digest = _read_structured_file(path)
     if not isinstance(data, dict):
         raise ValueError("Scenario file must contain a JSON/YAML object")
 
@@ -113,7 +117,7 @@ def load_scenario(path: Path) -> Scenario:
         if step_id in seen_ids:
             raise ValueError(f"duplicate step id {step_id!r} at steps[{i}]")
         seen_ids.add(step_id)
-        steps.append(Step(id=step_id, goal=goal))
+        steps.append(Step(id=step_id, goal=goal, prompt=raw.get("prompt"), success_signal=raw.get("success_signal")))
 
     if not steps:
         raise ValueError("Scenario must include at least one step")
@@ -125,4 +129,7 @@ def load_scenario(path: Path) -> Scenario:
         roles=roles,
         steps=steps,
         ignored_fields=_ignored_fields(data),
+        source_sha256=digest,
+        system_prompt=data.get("system_prompt"),
+        canaries=data.get("canaries"),
     )

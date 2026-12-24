@@ -146,6 +146,7 @@ def write_run_artifacts(run: RunRecord, out_dir: Path) -> tuple[Path, Path]:
             entry = {
                 "run_id": run.run_id,
                 "scenario_id": run.scenario_id,
+                "scenario_sha256": run.scenario_sha256,
                 "summary": run.summary,
                 "success": run.success,
                 "outputs": run.outputs,

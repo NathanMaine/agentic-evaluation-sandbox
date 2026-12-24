@@ -43,6 +43,7 @@ def simulate_run(scenario: Scenario, run_id: str | None = None) -> RunRecord:
         started_at=started_at.isoformat(),
         completed_at=completed_at.isoformat(),
         success=True,
+        scenario_sha256=scenario.source_sha256,
         notes=(
             "Stub run: no agent was executed and nothing was evaluated. "
             "success=true means the run completed, not that any behavior passed."
