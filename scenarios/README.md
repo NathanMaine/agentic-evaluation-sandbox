@@ -36,13 +36,13 @@ The directory also holds [`enterprise-ai-audit.yaml`](./enterprise-ai-audit.yaml
 
 ## Satisfaction Scoring (Not Implemented)
 
-The three dark factory files define a probabilistic target instead of a boolean pass or fail:
+The three dark factory files ask for probabilistic satisfaction instead of a boolean pass or fail. The spec satisfaction file spells out the formula:
 
 ```
 satisfaction = (satisfied_trajectories + 0.5 * partial_trajectories) / total_trajectories
 ```
 
-They set the minimum at **0.85**, and the digital twin file also asks for a twin fidelity of 0.90. **AES computes neither.** It ignores these settings, and `aes run` names the fields it ignored, such as `evaluation`, `roles`, `satisfaction_criteria`, `steps[].adversary_action` and `steps[].success_signal`.
+All three set the minimum at **0.85**, and the digital twin file also asks for a twin fidelity of 0.90. **AES computes neither.** It ignores these settings, and `aes run` names the fields it ignored, such as `evaluation`, `roles`, `satisfaction_criteria`, `steps[].adversary_action` and `steps[].success_signal`.
 
 ## Running Them
 
@@ -64,7 +64,7 @@ done
 Output per run:
 
 - `out/runs/<run_id>.json`: the full run record. `success: true` means the run completed, not that any behavior passed
-- `out/evidence.jsonl`: append-only audit log with a SHA-256 hash chain (check it with `aes verify --out out/`)
+- `out/evidence.jsonl`: append-only audit log with a SHA-256 hash chain. Check it with `aes verify --out <dir>`, using the same folder as `run`: `out/` for the single scenario, `out/<scenario file name>/` for each one in the loop
 
 The [architecture diagrams](../README.md#architecture) show how the parts that exist today fit together.
 
