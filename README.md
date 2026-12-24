@@ -387,10 +387,11 @@ class RunRecord:
 - [x] Scenario model, input validation and stub runner
 - [x] Run records, hash-chained evidence and verification
 - [x] Single-turn model runs with per-step pass/fail (leak check and judge model)
+- [x] Side-by-side model comparison report (demo script)
 - [ ] Agents with tools or multiple turns
 - [ ] Satisfaction scoring across repeated trials
-- [ ] Adversarial execution (the scenario files describe it; nothing runs it)
-- [ ] Regression comparison and reporting
+- [ ] Adversarial execution (the audit scenario sends fixed adversarial prompts; no Adversary agent or fault injection)
+- [ ] Regression comparison between runs
 
 Fuller agent integration is developed in a separate private repository that is not part of this code.
 
