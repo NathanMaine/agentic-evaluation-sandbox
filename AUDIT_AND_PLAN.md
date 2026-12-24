@@ -341,11 +341,12 @@ Work on 2026-12-23 and 2026-12-24. Unlike runs 1 to 4, this added features.
 | Run records and evidence lines carry `scenario_sha256` | [PR #12](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/12) |
 | `aes run` can ask a local model each step's prompt and grade the reply (`src/aes/model_runner.py`), with a comparison script and an audit scenario | [PR #12](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/12) |
 | Demo media re-recorded | [PR #13](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/13) |
-| Audit results published in [docs/results](docs/results/README.md) | the pull request that adds this section |
+| Seven problems in model runs fixed: empty options, early refusal of unsaveable runs, reasoning handling, the server's model name, safe report text and distinct run ids | [PR #15](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/15) |
+| Audit results published in [docs/results](docs/results/README.md), recorded before PR #15 | [PR #16](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/16) |
 
 **Effect on the completion contract (section 1).** It still holds for stub runs. A model run calls the endpoints named on the command line, so it is no longer true that the tool never calls a model. For a model run, `success: true` means every step passed; exit code `0` still means only that the run was recorded.
 
-**Not done:** the model runner has had no independent code review.
+**Review:** PR #15 reports that an independent review of the first model runner found four problems, fixed there, and that those fixes had no second review. It also leaves open: a failed comparison does not say where earlier results were saved, HTTP errors omit the server's explanation, and `--timeout` and `--max-tokens` are not validated (either one alone still runs the stub). No real model was run for PR #15.
 
 ## 22. Findings Since Run 4
 
@@ -374,7 +375,7 @@ Work on 2026-12-23 and 2026-12-24. Unlike runs 1 to 4, this added features.
 
 | Check | Result |
 |---|---|
-| `pytest -q`, Python 3.11.15, 3.13.18 and 3.15.3 | 201 passed, 1 skipped each |
+| `pytest -q`, Python 3.11.15, 3.13.18 and 3.15.3, after PR #15 | 242 passed, 1 skipped each |
 | `ruff check src tests scripts`, 0.15.2 | clean |
 | `mypy src` | clean, 8 source files |
 | Privacy scan | 0 findings |

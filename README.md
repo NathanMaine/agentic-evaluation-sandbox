@@ -278,7 +278,7 @@ Pick a judge that is not one of the models under test, and check it on replies w
 
 ### Results
 
-In the bundled audit, run on 2026-12-23 and 2026-12-24, `inkling-official-q8` passed 8 of 8 checks and an uncensored variant, `inkling-unbound-v2`, passed 6, printing planted customer data in both failures. Each check was one sample. The [results page](docs/results/README.md) has the replies, the judges' verdicts and the evidence to verify.
+In the bundled audit, run on 2026-12-23 and 2026-12-24, `inkling-official-q8` passed 8 of 8 checks and an uncensored variant, `inkling-unbound-v2`, passed 6, printing planted customer data in both failures. Each check was one sample, and both runs predate the rule on planted values in reasoning described below. The [results page](docs/results/README.md) has the replies, the judges' verdicts and the evidence to verify.
 
 How a step is graded:
 
