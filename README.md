@@ -61,6 +61,7 @@ flowchart TB
 One run, including the ways it can stop:
 
 ```mermaid
+%%{init: {"sequence": {"width": 90, "actorMargin": 20}}}%%
 sequenceDiagram
     actor U as You
     participant C as cli.py
@@ -69,26 +70,26 @@ sequenceDiagram
     participant E as evidence.py
     participant D as out/
 
-    U->>C: aes run --scenario file --out out
+    U->>C: aes run<br/>--scenario file<br/>--out out
     C->>L: load_scenario
     alt invalid file, duplicate key or empty goal
         L-->>C: ValueError
-        C-->>U: one-line error, exit 2
+        C-->>U: one-line error,<br/>exit 2
     else valid
         L-->>C: Scenario
         C->>R: simulate_run
-        R-->>C: RunRecord (evaluated: false)
+        R-->>C: RunRecord<br/>(evaluated: false)
         C->>E: write_run_artifacts
-        Note over E: an unsafe run id is refused before anything is touched
-        E->>D: lock evidence.jsonl and read the chain tip
+        Note over E: an unsafe run id is refused<br/>before anything is touched
+        E->>D: lock evidence.jsonl,<br/>read chain tip
         alt unsafe or reused run id, or damaged last line
             E-->>C: ValueError
-            C-->>U: one-line error, exit 2
+            C-->>U: one-line error,<br/>exit 2
         else
-            E->>D: create runs/id.json (never overwrites)
+            E->>D: create<br/>runs/id.json<br/>(never overwrites)
             E->>D: append hashed line
-            Note over E,D: if the append fails, the line is cut back and the record removed
-            C-->>U: paths and stub warning, exit 0
+            Note over E,D: if the append fails,<br/>the line is cut back<br/>and the record removed
+            C-->>U: paths and stub<br/>warning, exit 0
         end
     end
 ```
