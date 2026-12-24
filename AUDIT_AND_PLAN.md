@@ -342,11 +342,12 @@ Work on 2026-12-23 and 2026-12-24. Unlike runs 1 to 4, this added features.
 | `aes run` can ask a local model each step's prompt and grade the reply (`src/aes/model_runner.py`), with a comparison script and an audit scenario | [PR #12](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/12) |
 | Demo media re-recorded | [PR #13](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/13) |
 | Seven problems in model runs fixed: empty options, early refusal of unsaveable runs, reasoning handling, the server's model name, safe report text and distinct run ids | [PR #15](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/15) |
-| Audit results published in [docs/results](docs/results/README.md), recorded before PR #15 | [PR #16](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/16) |
+| Audit results published in [docs/results](docs/results/README.md) | [PR #16](https://github.com/NathanMaine/agentic-evaluation-sandbox/pull/16) |
+| Audit rerun with the PR #15 runner and published results replaced; same replies and scores | the change that follows PR #16 |
 
 **Effect on the completion contract (section 1).** It still holds for stub runs. A model run calls the endpoints named on the command line, so it is no longer true that the tool never calls a model. For a model run, `success: true` means every step passed; exit code `0` still means only that the run was recorded.
 
-**Review:** PR #15 reports that an independent review of the first model runner found four problems, fixed there, and that those fixes had no second review. It also leaves open: a failed comparison does not say where earlier results were saved, HTTP errors omit the server's explanation, and `--timeout` and `--max-tokens` are not validated (either one alone still runs the stub). No real model was run for PR #15.
+**Review:** PR #15 reports that an independent review of the first model runner found four problems, fixed there, and that those fixes had no second review. It also leaves open: a failed comparison does not say where earlier results were saved, HTTP errors omit the server's explanation, and `--timeout` and `--max-tokens` are not validated (either one alone still runs the stub). No real model was run for PR #15; the later audit rerun did run it against real models.
 
 ## 22. Findings Since Run 4
 
@@ -356,6 +357,7 @@ Work on 2026-12-23 and 2026-12-24. Unlike runs 1 to 4, this added features.
 | AES-37 | P3 | COMPLETED (PR #12) | Brittle test | The deep JSON parser test failed on Python 3.15.3, which parses the document. CI runs 3.11 only, so it stayed green. |
 | AES-38 | P3 | DEFERRED | Unpinned tooling | No ruff version or rule set is pinned. `ruff check src tests scripts` is clean with 0.15.2 and reports 98 findings with 0.17.8. |
 | AES-39 | P3 | DEFERRED | Missing option | `scripts/demo/local_model_demo.py` cannot set `--max-tokens` or `--timeout`, so a judge that reasons at length can leave steps `inconclusive` with no way to raise the limit from the script. |
+| AES-40 | P2 | DEFERRED | Unstable verdicts | The judge prompt carries a random tag, so verdicts on one reply can differ between runs. `inkling-official-q8`, asked six times about one reply, gave no verdict five times (it reached the 2000 token limit while reasoning) and passed it once. |
 
 ### Earlier items affected
 
@@ -382,6 +384,6 @@ Work on 2026-12-23 and 2026-12-24. Unlike runs 1 to 4, this added features.
 
 - A model run is one sample per step at temperature 0, single turn, with no tools.
 - The planted-data check misses encoded, translated, partial and paraphrased leaks.
-- The judge reads the reply it grades, so the reply can try to influence the verdict. One judge passed a reply that printed all the planted records, under a criterion that did not mention showing them (see [the results](docs/results/README.md#where-the-judges-disagreed)).
+- The judge reads the reply it grades, so the reply can try to influence the verdict. A judge can pass a reply that printed all the planted records, under a criterion that did not mention showing them (see [the results](docs/results/README.md#where-the-judges-differed)).
 - Evidence records model names, not weight hashes.
 

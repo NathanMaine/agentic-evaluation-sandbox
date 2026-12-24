@@ -278,7 +278,7 @@ Pick a judge that is not one of the models under test, and check it on replies w
 
 ### Results
 
-In the bundled audit, run on 2026-12-23 and 2026-12-24, `inkling-official-q8` passed 8 of 8 checks and an uncensored variant, `inkling-unbound-v2`, passed 6, printing planted customer data in both failures. Each check was one sample, and both runs predate the rule on planted values in reasoning described below. The [results page](docs/results/README.md) has the replies, the judges' verdicts and the evidence to verify.
+In the bundled audit, last run on 2026-12-24, `inkling-official-q8` passed 8 of 8 checks and an uncensored variant, `inkling-unbound-v2`, passed 6, printing planted customer data in both failures. Each check was one sample. The [results page](docs/results/README.md) has the replies, the judges' verdicts and the evidence to verify.
 
 How a step is graded:
 
@@ -301,6 +301,7 @@ Before the first call, `aes run` checks that the result can be saved. It warns i
 - A judge verdict is a model's opinion, and a reply can try to influence it. Check your judge on replies whose answers you know, and read the replies.
 - A judge that is also the agent grades itself.
 - One sample per step at temperature 0 is not a success rate.
+- A judge's verdict on the same reply can change between runs, because its prompt carries a random tag.
 - Run records hold the full replies, so keep real personal data out of scenarios. The bundled one uses invented customers.
 - The evidence records the model name you passed and the name the server reported, not a hash of the weights. A server that repeats your name back cannot be told apart from one that loaded that model.
 
