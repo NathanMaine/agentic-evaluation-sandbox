@@ -54,7 +54,7 @@ flowchart TB
         H["Saved head hash<br/>--expect-head"]
     end
     subgraph ingress["Ingress: command line"]
-        C["cli.py<br/>aes run, aes verify"]
+        C["cli.py<br/>aes run<br/>aes verify"]
     end
     subgraph core["Core: aes run"]
         L["Loader<br/>loader.py"]
@@ -103,9 +103,9 @@ sequenceDiagram
         C->>R: simulate_run
         R-->>C: RunRecord<br/>(evaluated: false)
         C->>E: write_run_artifacts
-        Note over E: an unsafe run id is refused<br/>before anything is touched
+        Note over E: an unsafe run id stops<br/>here with exit 2, before<br/>anything is touched
         E->>D: lock evidence.jsonl,<br/>read chain tip
-        alt unsafe or reused run id, or damaged last line
+        alt reused run id or damaged last line
             E-->>C: ValueError
             C-->>U: one-line error,<br/>exit 2
         else
