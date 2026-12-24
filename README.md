@@ -8,7 +8,7 @@ You describe the checkpoints an agent must meet in YAML or JSON. `aes run` valid
 
 ![Platform End-to-End Demo](docs/demo/gifs/01-hero-walkthrough.gif)
 
-*One session of the real CLI on synthetic data: run, record, hash chain, refusals and tamper detection.* [Watch the full-resolution video (MP4, 63 seconds)](docs/demo/videos/01-hero-walkthrough.mp4)
+*One session of the real CLI on synthetic data: run, record, hash chain, refusals and tamper detection.* [Watch the full-resolution video (MP4, 64 seconds)](docs/demo/videos/01-hero-walkthrough.mp4)
 
 A run completes well and successfully when:
 
@@ -158,7 +158,7 @@ Two commands: `run` and `verify`.
 
 - **In:** a command and its options. `--out` defaults to `out`.
 - **Guarantee:** a stub run stays local; the tool reads the scenario file and reads or writes the output directory.
-- **Out:** terminal messages and an [exit code](#cli-reference).
+- **Out:** terminal messages and an [exit code](#cli-reference). The frame shows the options of `run`, including those for a [model run](#evaluate-a-local-model). The rest of the recording uses the stub.
 
 ![CLI help](docs/demo/screenshots/01-overview.png)
 
