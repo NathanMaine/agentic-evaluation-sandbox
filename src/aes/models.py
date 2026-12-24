@@ -25,6 +25,8 @@ class Scenario:
     steps: List[Step] = field(default_factory=list)
     # Fields present in the file that the runner does not act on.
     ignored_fields: List[str] = field(default_factory=list)
+    # SHA-256 of the file it was loaded from; None if built in code.
+    source_sha256: Optional[str] = None
 
 
 @dataclass
@@ -39,3 +41,4 @@ class RunRecord:
     completed_at: str
     success: bool = True
     notes: Optional[str] = None
+    scenario_sha256: Optional[str] = None

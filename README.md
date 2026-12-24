@@ -125,7 +125,7 @@ sequenceDiagram
 | [evidence.py](src/aes/evidence.py) | Validates the run id, writes the record, appends the chained line under a file lock, and verifies both |
 | [models.py](src/aes/models.py) | The `Scenario` and `RunRecord` data classes |
 
-**Evidence chain.** Each log line holds the SHA-256 of its run record, the hash of the previous line and its own hash. The first line points to 64 zeros. Logs written before hashing existed are anchored by the first hashed line that follows them.
+**Evidence chain.** Each run record and log line holds `scenario_sha256`, the SHA-256 of the scenario file's bytes, so you can tell which version of a scenario was run (compare with `shasum -a 256 <file>`). It identifies the file but does not store a copy, so keep the file. Each log line also holds the SHA-256 of its run record, the hash of the previous line and its own hash. The first line points to 64 zeros. Logs written before hashing existed are anchored by the first hashed line that follows them.
 
 **Limits of the chain.** It has no secret key, so someone who can rewrite the whole output directory can recompute it, or drop the newest entry with its record. Save the head hash printed by `aes verify` somewhere else and pass it back with `--expect-head`. `run` checks only the last line before appending; `aes verify` checks the whole log. If a run is killed between writing its record and its log line, `verify` fails; once the log holds at least one hashed entry it names the orphaned record, which you should inspect and move out of `runs/`. Writer locking uses `fcntl`, so concurrent runs into one directory are not protected on Windows.
 
@@ -323,6 +323,7 @@ class Scenario:
     roles: List[Role]          # {name, description}
     steps: List[Step]          # {id, goal}
     ignored_fields: List[str]  # file fields the runner does not act on
+    source_sha256: str | None  # SHA-256 of the loaded file
 
 @dataclass
 class RunRecord:
@@ -336,6 +337,7 @@ class RunRecord:
     completed_at: str
     success: bool
     notes: str
+    scenario_sha256: str | None
 ```
 
 ## Status
