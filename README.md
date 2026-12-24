@@ -8,7 +8,7 @@ You describe the checkpoints an agent must meet in YAML or JSON. `aes run` valid
 
 ![Platform End-to-End Demo](docs/demo/gifs/01-hero-walkthrough.gif)
 
-[Watch the full-resolution video (MP4, 50 seconds)](docs/demo/videos/01-hero-walkthrough.mp4)
+*One session of the real CLI on synthetic data: run, record, hash chain, refusals and tamper detection.* [Watch the full-resolution video (MP4, 63 seconds)](docs/demo/videos/01-hero-walkthrough.mp4)
 
 A run completes well and successfully when:
 
@@ -19,43 +19,66 @@ A run completes well and successfully when:
 
 ## What's New
 
-| Change | What it means for you |
-|--------|-----------------------|
-| Hash-chained evidence and `aes verify` | Edited, removed or reordered log lines and changed run records are detected |
-| Scenario validation | Missing goals, duplicate step ids and wrong types are rejected with a readable message |
-| Duplicate keys rejected | A second `steps:` or `goal:` can no longer silently replace the first |
-| Run ids protected | Ids cannot write outside the output directory, and a logged id cannot be reused |
-| Damaged logs refused | `run` will not append on top of a corrupt or altered last line |
-| Honest records | Stub runs are marked `evaluated: false` and list ignored scenario fields |
+| Change | What it means for you | See it |
+|--------|-----------------------|--------|
+| Hash-chained evidence and `aes verify` | Edited, removed or reordered log lines and changed run records are detected | [Tamper clip](#tamper-detection-clip) |
+| Scenario validation | Missing goals, duplicate step ids and wrong types are rejected with a readable message | [Guardrails clip](#guardrails-clip) |
+| Duplicate keys rejected | A second `steps:` or `goal:` can no longer silently replace the first | [Guardrails clip](#guardrails-clip) |
+| Run ids protected | Ids cannot write outside the output directory, and a logged id cannot be reused | [Guardrails clip](#guardrails-clip) |
+| Damaged logs refused | `run` will not append on top of a corrupt or altered last line | [Tamper clip](#tamper-detection-clip) |
+| Honest records | Stub runs are marked `evaluated: false` and list ignored scenario fields | [Step 4](#4-the-record) |
 
 The findings behind these changes, with their tests and remaining backlog, are in [AUDIT_AND_PLAN.md](AUDIT_AND_PLAN.md).
 
+### Guardrails clip
+
+Six refused commands. Each prints one line, exits `2` and writes nothing.
+
+![Guardrails: six refused commands, each with one line and exit code 2](docs/demo/gifs/02-guardrails.gif)
+
+### Tamper detection clip
+
+An edited run record, then an edited log line. `verify` exits `1` for both, and passes again once the original bytes are back.
+
+![Tamper detection: an edited run record and an edited log line are both caught](docs/demo/gifs/03-tamper-detection.gif)
+
 ## Architecture
+
+`cli.py` takes the two commands and calls into four parts of the core: the loader checks the scenario, the stub runner builds the record, and `evidence.py` both writes to and verifies the output directory. The [Python API](#python-api) calls the same modules without the CLI. No agent, model or network service is called.
 
 ```mermaid
 flowchart TB
-    subgraph input["Untrusted input"]
+    subgraph ext["Outside the tool"]
         S["Scenario file<br/>YAML or JSON"]
         R["--run-id"]
+        H["Saved head hash<br/>--expect-head"]
     end
-    subgraph run["aes run"]
+    subgraph ingress["Ingress: command line"]
+        C["cli.py<br/>aes run, aes verify"]
+    end
+    subgraph core["Core: aes run"]
         L["Loader<br/>loader.py"]
         N["Runner<br/>runner.py (stub)"]
         E["Evidence writer<br/>evidence.py"]
     end
-    subgraph out["Output directory"]
+    subgraph store["Persistence: output directory"]
         J["runs/{run_id}.json"]
         G["evidence.jsonl"]
     end
-    V["Verifier<br/>aes verify"]
-    S --> L
+    subgraph check["Core: aes verify"]
+        V["Verifier<br/>evidence.py"]
+    end
+    S --> C
+    R --> C
+    H --> C
+    C -->|aes run| L
     L -->|validated Scenario| N
-    R --> N
-    N -->|RunRecord with run id| E
+    N -->|RunRecord| E
     E --> J
-    E --> G
+    E <-->|reads, appends| G
     J --> V
     G --> V
+    C -->|aes verify| V
 ```
 
 One run, including the ways it can stop:
@@ -88,7 +111,7 @@ sequenceDiagram
         else
             E->>D: create<br/>runs/id.json<br/>(never overwrites)
             E->>D: append hashed line
-            Note over E,D: if the append fails,<br/>the line is cut back<br/>and the record removed
+            Note over E,D: if a write fails, any<br/>partial line is cut back<br/>and the record removed:<br/>exit 2, no auto retry,<br/>the run id stays free
             C-->>U: paths and stub<br/>warning, exit 0
         end
     end
@@ -133,45 +156,63 @@ These frames come from the [demo script](scripts/demo/run_demo_capture.py), whic
 
 Two commands: `run` and `verify`.
 
+- **In:** a command and its options. `--out` defaults to `out`.
+- **Guarantee:** everything stays local; the tool reads the scenario file and reads or writes the output directory.
+- **Out:** terminal messages and an [exit code](#cli-reference).
+
 ![CLI help](docs/demo/screenshots/01-overview.png)
 
 ### 2. The scenario
 
-**In:** steps with an `id` and a text `goal`. Roles and other unused fields are accepted and reported as ignored. Descriptive fields (`description`, `version`, `author`) are not reported.
+- **In:** steps with an `id` and a text `goal`. Roles and other unused fields are accepted and reported as ignored. Descriptive fields (`description`, `version`, `author`) are not reported.
+- **Guarantee:** the file is checked before anything is written.
+- **Out:** a validated `Scenario`.
 
 ![Scenario file](docs/demo/screenshots/02-scenario.png)
 
 ### 3. The run
 
-**Out:** `out/runs/<run_id>.json` and one line in `out/evidence.jsonl`. The warning names the fields that were not acted on, apart from those descriptive ones.
+- **In:** the scenario file, `--out` and an optional `--run-id`.
+- **Guarantee:** an existing run record is never overwritten.
+- **Out:** `out/runs/<run_id>.json` and one line in `out/evidence.jsonl`. The warning names the fields that were not acted on, apart from those descriptive ones.
 
 ![Run output and stub warning](docs/demo/screenshots/03-run.png)
 
 ### 4. The record
 
-**Guarantee:** the record never implies that something was tested. `evaluated` is `false` on every step and on the score.
+- **In:** the run from step 3.
+- **Guarantee:** the record never implies that something was tested. `evaluated` is `false` on every step and on the score.
+- **Out:** `success`, the step entries, the score, the ignored fields and `notes`. The frame shows selected fields and one of the three steps.
 
 ![Selected run record fields](docs/demo/screenshots/04-record.png)
 
 ### 5. The chain
 
-**Guarantee:** the second entry's `prev_hash` is the first entry's `entry_hash`. `verify` prints the head hash to keep.
+- **In:** a second run into the same directory, then `aes verify`.
+- **Guarantee:** the second entry's `prev_hash` is the first entry's `entry_hash`.
+- **Out:** the number of verified entries and the head hash to keep.
 
 ![Hash chain and verification](docs/demo/screenshots/05-chain.png)
 
 ### 6. Guardrails
 
-**In:** a duplicate key, a reused run id, a path-like run id. **Out:** exit `2`, one line each, and nothing written.
+- **In:** a duplicate key, a missing goal, a repeated step id, a list where text belongs, a reused run id and a path-like run id.
+- **Guarantee:** nothing is written.
+- **Out:** exit `2` and one line each.
 
-![Guardrails demonstration](docs/demo/gifs/02-guardrails.gif)
+![Six refused commands](docs/demo/screenshots/06-guardrails.png)
+
+Animated: [guardrails clip](#guardrails-clip).
 
 ### 7. Tamper detection
 
-**In:** one edited field in the last log line. **Out:** `verify` exits `1` and `run` refuses to build on it. (An edit further up is caught by `verify`, not by `run`.) Restoring the line verifies again, including against the saved head hash.
+- **In:** one edited field in a run record, then, with the record restored, one in the last log line.
+- **Guarantee:** `verify` catches both. `run` checks only the last log line, so it refuses to build on the second; a changed record, or an edit further up, is caught by `verify` alone.
+- **Out:** `verify` exits `1` and `run` exits `2`. Restoring the line verifies again, including against the saved head hash.
 
-![Tamper detection demonstration](docs/demo/gifs/03-tamper-detection.gif)
+![An edited record and an edited log line caught](docs/demo/screenshots/07-tamper.png)
 
-Stills: [guardrails](docs/demo/screenshots/06-guardrails.png), [tamper detection](docs/demo/screenshots/07-tamper.png).
+Animated: [tamper detection clip](#tamper-detection-clip).
 
 ## Quickstart
 

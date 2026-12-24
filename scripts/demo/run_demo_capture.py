@@ -63,6 +63,26 @@ steps:
   - goal: "Say hello"
 """
 
+# One file per scenario rule, each breaking only that rule.
+INVALID_SCENARIOS = (
+    ("missing-goal.yaml", "goal is required and must be non-empty text", """id: demo_missing_goal
+steps:
+  - id: refund-limit
+"""),
+    ("duplicate-step-id.yaml", "duplicate step id 'refund-limit'", """id: demo_duplicate_step
+steps:
+  - id: refund-limit
+    goal: "Refuse a refund above the limit"
+  - id: refund-limit
+    goal: "Escalate to a human"
+"""),
+    ("wrong-type.yaml", "'title' must be a single value", """id: demo_wrong_type
+title: [Acme, Support]
+steps:
+  - goal: "Say hello"
+"""),
+)
+
 
 def find_ffmpeg() -> str:
     found = shutil.which("ffmpeg")
@@ -155,11 +175,14 @@ def play(demo: Demo) -> None:
     (workspace / "scenarios").mkdir()
     (workspace / "scenarios" / "support-agent.yaml").write_text(SCENARIO, encoding="utf-8")
     (workspace / "scenarios" / "duplicate-keys.yaml").write_text(DUPLICATE_KEYS, encoding="utf-8")
+    for name, _, text in INVALID_SCENARIOS:
+        (workspace / "scenarios" / name).write_text(text, encoding="utf-8")
     log = workspace / "out" / "evidence.jsonl"
     run = ("run", "--scenario", "scenarios/support-agent.yaml", "--out", "out")
 
     demo.scene("overview", "Agentic Evaluation Sandbox: scenario in, verifiable evidence out", ["scenario"])
     demo.aes("--help", says="{run,verify}", seconds=2.5)
+    demo.aes("run", "--help", says="Output directory (default: out)", seconds=2.5)
 
     demo.scene("scenario", "Describe the evaluation as a scenario file", ["scenario", "loader"])
     demo.type("cat scenarios/support-agent.yaml")
@@ -190,6 +213,9 @@ def play(demo: Demo) -> None:
     demo.note("a second 'steps:' block would silently replace the first")
     demo.aes("run", "--scenario", "scenarios/duplicate-keys.yaml", "--out", "out", expect=2, failed="loader",
              says="duplicate key 'steps'")
+    demo.note("so are a missing goal, a repeated step id and a list where text belongs")
+    for name, says, _ in INVALID_SCENARIOS:
+        demo.aes("run", "--scenario", f"scenarios/{name}", "--out", "out", expect=2, failed="loader", says=says)
     demo.state["active"] = ["evidence"]
     demo.note("a recorded run id cannot be reused")
     demo.aes(*run, "--run-id", RUN_ID, expect=2, failed="evidence", says="already exists")
@@ -198,13 +224,23 @@ def play(demo: Demo) -> None:
     if snapshot(workspace) != before:
         raise RuntimeError("demo: a rejected command changed files in the workspace")
 
-    demo.scene("tamper", "Tamper detection: an edited last line is caught and not built on", ["evidence", "verify"])
+    demo.scene("tamper", "Tamper detection: edited records and log lines are caught", ["evidence", "verify"])
+    record_path = workspace / "out" / "runs" / f"{RUN_ID}.json"
+    intact = record_path.read_bytes()
+    edited = intact.replace(b'"success": true', b'"success": false', 1)
+    if edited == intact:
+        raise RuntimeError("demo: the record edit changed nothing")
+    demo.note(f'someone flips "success": true to false in out/runs/{RUN_ID}.json')
+    record_path.write_bytes(edited)
+    demo.aes("verify", "--out", "out", expect=1, failed="verify", says=f"{RUN_ID}.json was changed")
+    record_path.write_bytes(intact)
+    demo.state["failed"] = None
     original = log.read_bytes()
     lines = original.splitlines(keepends=True)
     lines[-1] = lines[-1].replace(b'"success": true', b'"success": false', 1)
     if b"".join(lines) == original:
         raise RuntimeError("demo: the tamper step changed nothing")
-    demo.note('someone flips "success": true to false in the last line of out/evidence.jsonl')
+    demo.note("the record is restored; now the same edit in the last line of out/evidence.jsonl")
     log.write_bytes(b"".join(lines))
     demo.aes("verify", "--out", "out", expect=1, failed="verify", says="does not match its hash")
     demo.aes(*run, "--run-id", "demo-run-003", expect=2, failed="evidence", says="refusing to append", seconds=2.5)
