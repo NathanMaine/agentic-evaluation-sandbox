@@ -13,7 +13,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, BinaryIO, Dict
+from typing import Any, BinaryIO, Dict, Iterable
 
 from .models import RunRecord
 
@@ -114,6 +114,31 @@ def ensure_out_dirs(out_dir: Path) -> tuple[Path, Path]:
     runs_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     return out_dir, runs_dir
+
+
+def check_can_write(out_dir: Path, run_ids: Iterable[str] = ()) -> None:
+    """Raise now if writing these runs would fail. Creates and changes nothing.
+
+    For callers about to do slow work; write_run_artifacts still checks for itself.
+    """
+    runs_dir = out_dir / "runs"
+    for folder in (out_dir, runs_dir):
+        nearest = next(path for path in (folder, *folder.parents) if os.path.lexists(path))
+        if not nearest.is_dir() or not os.access(nearest, os.W_OK | os.X_OK):
+            raise ValueError(f"cannot write to {folder}: {nearest} is not a writable directory")
+
+    evidence_path = out_dir / "evidence.jsonl"
+    existing = b""
+    if evidence_path.exists():
+        with evidence_path.open("a+b") as log:  # the writer's mode, so an append-only log is accepted
+            _lock(log, exclusive=False)
+            log.seek(0)
+            existing = log.read()
+    _chain_tip(existing, evidence_path)
+    for run_id in run_ids:
+        validate_run_id(run_id)
+        if _is_logged(existing, run_id) or (runs_dir / f"{run_id}.json").exists():
+            raise ValueError(f"run id {run_id!r} already exists in {out_dir}; evidence is never overwritten")
 
 
 def write_run_artifacts(run: RunRecord, out_dir: Path) -> tuple[Path, Path]:
