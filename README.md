@@ -241,6 +241,19 @@ pip install -e ".[dev]"
 pytest
 ```
 
+### One-command demo
+
+Re-records every screenshot, GIF and video above into `docs/demo/`, using a temporary directory and synthetic data only. No server or network is used while it records.
+
+```bash
+pip install -r scripts/demo/requirements.txt
+python -m playwright install chromium    # once
+python scripts/demo/run_demo_capture.py
+python scripts/demo/leak_scan.py         # check docs and media for personal data and secrets
+```
+
+`ffmpeg` on `PATH` is needed for the GIFs and MP4 (`pip install imageio-ffmpeg` also works). The script stops if any command exits with an unexpected code or a frame contains local identifiers.
+
 ## Evaluate a Local Model
 
 Point `aes run` at any OpenAI-compatible chat completions endpoint, such as llama.cpp's `llama-server`, to ask a model every step's `prompt` and grade the replies.
@@ -276,19 +289,6 @@ How a step is graded:
 - One sample per step at temperature 0 is not a success rate.
 - Run records hold the full replies, so keep real personal data out of scenarios. The bundled one uses invented customers.
 - The evidence records the model name you passed, not a hash of its weights.
-
-### One-command demo
-
-Re-records every screenshot, GIF and video above into `docs/demo/`, using a temporary directory and synthetic data only. No server or network is used while it records.
-
-```bash
-pip install -r scripts/demo/requirements.txt
-python -m playwright install chromium    # once
-python scripts/demo/run_demo_capture.py
-python scripts/demo/leak_scan.py         # check docs and media for personal data and secrets
-```
-
-`ffmpeg` on `PATH` is needed for the GIFs and MP4 (`pip install imageio-ffmpeg` also works). The script stops if any command exits with an unexpected code or a frame contains local identifiers.
 
 ## CLI Reference
 
