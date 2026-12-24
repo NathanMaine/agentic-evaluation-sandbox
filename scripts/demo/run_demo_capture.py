@@ -20,7 +20,7 @@ from leak_scan import REPO_ROOT, build_blocklist, scan_paths, scan_text
 
 HERE = Path(__file__).resolve().parent
 DEMO_DIR = REPO_ROOT / "docs" / "demo"
-RUN_ID = "demo-run-001"
+RUN_ID = "demo-run-1"
 
 # The real CLI entry point, with only the clock replaced.
 CLI_SHIM = """
@@ -182,7 +182,8 @@ def play(demo: Demo) -> None:
 
     demo.scene("overview", "Agentic Evaluation Sandbox: scenario in, verifiable evidence out", ["scenario"])
     demo.aes("--help", says="{run,verify}", seconds=2.5)
-    demo.aes("run", "--help", says="Output directory (default: out)", seconds=2.5)
+    demo.clear()  # both help texts do not fit on one screen
+    demo.aes("run", "--help", says="Output directory (default: out)", seconds=4.0)
 
     demo.scene("scenario", "Describe the evaluation as a scenario file", ["scenario", "loader"])
     demo.type("cat scenarios/support-agent.yaml")
@@ -199,7 +200,7 @@ def play(demo: Demo) -> None:
     demo.output(json.dumps(excerpt, indent=2), seconds=4.5)
 
     demo.scene("chain", "Each entry is chained to the one before it", ["evidence", "verify"])
-    demo.aes(*run, "--run-id", "demo-run-002", says="Run saved to", seconds=1.2)
+    demo.aes(*run, "--run-id", "demo-run-2", says="Run saved to", seconds=1.2)
     demo.clear()
     entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     demo.note("hashes in out/evidence.jsonl, shortened")
@@ -243,7 +244,7 @@ def play(demo: Demo) -> None:
     demo.note("the record is restored; now the same edit in the last line of out/evidence.jsonl")
     log.write_bytes(b"".join(lines))
     demo.aes("verify", "--out", "out", expect=1, failed="verify", says="does not match its hash")
-    demo.aes(*run, "--run-id", "demo-run-003", expect=2, failed="evidence", says="refusing to append", seconds=2.5)
+    demo.aes(*run, "--run-id", "demo-run-3", expect=2, failed="evidence", says="refusing to append", seconds=2.5)
     log.write_bytes(original)
     demo.state["failed"] = None
     demo.note("restore the original line, then check against the head hash saved earlier")
@@ -296,7 +297,9 @@ def main() -> int:
             with Image.open(scene_frames[-1][0]) as source:
                 clean = Image.new("RGB", source.size)
                 clean.paste(source)
-                clean.save(staged / "screenshots" / f"{number:02d}-{slug}.png", optimize=True)
+                # Not optimize=True: with it, compressed bytes in one frame looked like an email address
+                # to the scan (AES-35). The pixels are the same, and every file is still scanned.
+                clean.save(staged / "screenshots" / f"{number:02d}-{slug}.png", compress_level=6)
 
         by_slug = dict(demo.scenes)
         everything = [frame for _, scene_frames in demo.scenes for frame in scene_frames]
