@@ -46,10 +46,10 @@ cat out/demo/*/evidence.jsonl | python3 -m json.tool --json-lines | head -60
 
 ## What to show in the demo
 
-1. **The scenario YAML** — stored outside the codebase. The agent never sees this file. This is the holdout set.
+1. **The scenario YAML**: what an evaluation should check. These files are public in this repository, so they are not a real holdout set. Keep your own outside anything the agent can read.
 
 2. **The run output**: step-by-step Doer and Judge entries from the stub runner, marked `evaluated: false`. No satisfaction score is computed.
 
 3. **The evidence JSONL**: append-only audit trail. Every run logged in a SHA-256 hash chain; `aes verify --out <dir>` detects later edits (unkeyed, see README).
 
-4. **The architecture diagram** in scenarios/README.md — factory builds, AES validates, humans evaluate outcomes not code.
+4. **The architecture diagrams** in README.md: what runs today, from scenario file to verified evidence.
