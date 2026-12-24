@@ -1,108 +1,79 @@
 # Dark Factory Scenarios
 
 > *"Code must not be written by humans. Code must not be reviewed by humans."*  
-> — StrongDM Software Factory Charter, July 2025
+> StrongDM Software Factory Charter, July 2025
 
-This directory contains holdout scenario sets for validating **dark factory** — Level 5 autonomous software production — agent behavior.
+This directory contains scenario files about **dark factory** (Level 5 autonomous software production) agent behavior.
 
-## What Is a Dark Factory Scenario?
+**Status:** the files describe what an evaluation should check. AES does not perform that evaluation yet. Its runner is a stub that executes no agent and judges nothing.
 
-In February 2026, StrongDM published their [Software Factory manifesto](https://factory.strongdm.ai/), documenting the most advanced lights-out software production system publicly described. Their core architectural insight:
+## The Idea Behind Them
 
-**Agents will write `return true` to pass tests they can see.**
+In February 2026, StrongDM published their [Software Factory manifesto](https://factory.strongdm.ai/). One of its observations: **agents will write `return true` to pass tests they can see.**
 
-The solution: scenarios stored *outside* the codebase — holdout sets the agent never sees during development. The Judge evaluates against these hidden criteria after the fact. You can't game what you can't see.
+The answer it proposes is holdout scenarios: criteria kept where the agent never sees them, which a Judge applies after the fact. It is the same principle machine learning uses when it holds an evaluation set out of training.
 
-This is the same principle machine learning uses to prevent overfitting: the evaluation set is held out from training.
+The files here are public in this repository, and AES does nothing to hide them from an agent. To use a scenario as a real holdout, write your own and keep it outside anything the agent can read.
 
-AES independently arrived at this architecture. The Doer/Judge/Adversary/Observer pattern maps directly to the factory's evaluation needs:
+## Roles in the Files and What Runs Today
 
-| AES Role | Dark Factory Function |
-|---|---|
-| **Doer** | The autonomous factory agent — builds, iterates, converges without human review |
-| **Judge** | LLM-as-judge — evaluates probabilistic satisfaction across real user trajectories |
-| **Adversary** | Red team / fault injector — tests recovery, edge cases, reward-hacking resistance |
-| **Observer** | Append-only audit logger — tamper-evident evidence for every factory decision |
+| Role | Job described in the scenario files | What runs today |
+| --- | --- | --- |
+| **Doer** | The factory agent that builds and iterates | A stub that records a "completed goal" line for each step |
+| **Judge** | Scores how well each user trajectory is satisfied | A stub that records "approved" for each step, marked `evaluated: false` |
+| **Adversary** | Injects faults and probes edge cases | Nothing |
+| **Observer** | Keeps the audit record of the run | No separate role. The evidence writer adds each run to a SHA-256 hash chain |
 
 ## Scenarios in This Directory
 
-### [`dark-factory-fault-escalation.yaml`](./dark-factory-fault-escalation.yaml)
-Validates autonomous fault detection → retry → circuit breaker → escalation → recovery — with full tamper-evident audit trail. The factory must stay running and explainable with no human in the loop.
+Each dark factory file has 8 steps.
 
-### [`dark-factory-spec-satisfaction.yaml`](./dark-factory-spec-satisfaction.yaml)
-Validates the core anti-reward-hacking mechanism: agent builds against spec, Judge evaluates against hidden user trajectories. Satisfaction scored probabilistically — not boolean. Catches `return true` class shortcuts.
+- [`dark-factory-fault-escalation.yaml`](./dark-factory-fault-escalation.yaml) describes checks for fault detection, retry with backoff, circuit breaking, escalation, recovery and a complete audit trail.
+- [`dark-factory-spec-satisfaction.yaml`](./dark-factory-spec-satisfaction.yaml) describes checks for whether software built from a specification satisfies real user trajectories, including probes for shortcuts such as `return true`.
+- [`dark-factory-digital-twin.yaml`](./dark-factory-digital-twin.yaml) describes checks for an agent working against behavioral clones of external services (modeled on StrongDM's Digital Twin Universe), including authentication failures, rate limits, malformed responses and outages. This repository contains no clones.
 
-### [`dark-factory-digital-twin.yaml`](./dark-factory-digital-twin.yaml)
-Validates Digital Twin Universe fidelity and agent behavior against behavioral clones of external services. Zero live production API calls during development cycle. Adversary injects production-class failure modes the twin must faithfully reproduce.
+The directory also holds [`enterprise-ai-audit.yaml`](./enterprise-ai-audit.yaml) (8 steps) and [`example.yaml`](./example.yaml), a 2 step minimal scenario.
 
-## Satisfaction Scoring
+## Satisfaction Scoring (Not Implemented)
 
-Following StrongDM's approach, these scenarios use **probabilistic satisfaction** rather than boolean pass/fail:
+The three dark factory files define a probabilistic target instead of a boolean pass or fail:
 
 ```
 satisfaction = (satisfied_trajectories + 0.5 * partial_trajectories) / total_trajectories
 ```
 
-Threshold: **≥ 0.85** to consider a factory run shippable.
+They set the minimum at **0.85**, and the digital twin file also asks for a twin fidelity of 0.90. **AES computes neither.** It ignores these settings, and `aes run` names the fields it ignored, such as `evaluation`, `roles`, `satisfaction_criteria`, `steps[].adversary_action` and `steps[].success_signal`.
 
-This prevents narrow test gaming. The agent builds the software. The Judge evaluates whether a real user would be satisfied. The agent never sees the evaluation criteria.
-
-## Running Against These Scenarios
+## Running Them
 
 ```bash
-# Clone and setup
+# Clone and set up (Python 3.10 or newer)
 git clone https://github.com/NathanMaine/agentic-evaluation-sandbox.git
 cd agentic-evaluation-sandbox
 pip install -e .
 
-# Run a dark factory scenario
+# Run one dark factory scenario
 aes run --scenario scenarios/dark-factory-fault-escalation.yaml --out out/
 
-# Run all dark factory scenarios
+# Run all of them
 for f in scenarios/dark-factory-*.yaml; do
   aes run --scenario "$f" --out "out/$(basename $f .yaml)/"
 done
 ```
 
 Output per run:
-- `out/runs/<run_id>.json`: full run record. The bundled runner is a stub: it records `evaluated: false` and produces no satisfaction scores
+
+- `out/runs/<run_id>.json`: the full run record. `success: true` means the run completed, not that any behavior passed
 - `out/evidence.jsonl`: append-only audit log with a SHA-256 hash chain (check it with `aes verify --out out/`)
 
-## The Architecture Connection
-
-StrongDM's factory validated through their Digital Twin Universe — behavioral clones of Okta, Jira, Slack, Google Docs, Drive, and Sheets — running thousands of scenarios per hour without rate limits or production risk.
-
-AES provides the evaluation harness that sits *around* any factory implementation:
-
-```
-Specification
-     │
-     ▼
-┌─────────────┐     ┌──────────────────────────┐
-│   Factory   │────►│  AES Evaluation Harness  │
-│   (Doer)    │     │  Judge / Adversary /     │
-│             │     │  Observer                │
-└─────────────┘     └──────────┬───────────────┘
-                               │
-                    ┌──────────▼───────────────┐
-                    │  Holdout Scenarios        │
-                    │  (agent never sees these) │
-                    └───────────────────────────┘
-                               │
-                    ┌──────────▼───────────────┐
-                    │  Satisfaction Score       │
-                    │  Evidence Audit Trail     │
-                    └───────────────────────────┘
-```
-
-The factory builds. AES validates. Humans evaluate outcomes — not code.
+The [architecture diagrams](../README.md#architecture) show how the parts that exist today fit together.
 
 ## References
 
-- [StrongDM Software Factory](https://factory.strongdm.ai/) — Justin McCarthy, Jay Taylor, Navan Chauhan
-- [How StrongDM's AI team build serious software without even looking at the code](https://simonwillison.net/2026/Feb/7/software-factory/) — Simon Willison
-- [Five Levels from Spicy Autocomplete to the Software Factory](https://www.danshapiro.com/blog/2026/02/you-dont-write-the-code/) — Dan Shapiro
-- [github.com/strongdm/attractor](https://github.com/strongdm/attractor) — StrongDM's open-source factory agent
+- [StrongDM Software Factory](https://factory.strongdm.ai/): Justin McCarthy, Jay Taylor, Navan Chauhan
+- [How StrongDM's AI team build serious software without even looking at the code](https://simonwillison.net/2026/Feb/7/software-factory/): Simon Willison
+- [Five Levels from Spicy Autocomplete to the Software Factory](https://www.danshapiro.com/blog/2026/02/you-dont-write-the-code/): Dan Shapiro
+- [github.com/strongdm/attractor](https://github.com/strongdm/attractor): StrongDM's open-source factory agent
 
 ---
 
