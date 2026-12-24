@@ -4,9 +4,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from .evidence import validate_run_id, verify_evidence, write_run_artifacts
+from .evidence import check_can_write, verify_evidence, write_run_artifacts
 from .loader import load_scenario
-from .model_runner import ModelConfig, run_model_scenario
+from .model_runner import ModelConfig, run_model_scenario, run_warnings, scenario_warnings
 from .runner import simulate_run
 
 
@@ -38,10 +38,11 @@ def _printable(text: str) -> str:
 
 
 def _model_config(args: argparse.Namespace) -> ModelConfig | None:
-    if not any((args.agent_url, args.agent_model, args.judge_url, args.judge_model)):
+    if all(value is None for value in (args.agent_url, args.agent_model, args.judge_url, args.judge_model)):
         return None
-    if not (args.agent_url and args.agent_model and args.judge_model):
-        raise ValueError("a model run needs --agent-url, --agent-model and --judge-model")
+    # A present but empty option (an unset shell variable) is a mistake, not a request for the stub.
+    if not (args.agent_url and args.agent_model and args.judge_model) or args.judge_url == "":
+        raise ValueError("a model run needs --agent-url, --agent-model and --judge-model, none of them empty")
     return ModelConfig(
         agent_url=args.agent_url,
         agent_model=args.agent_model,
@@ -68,10 +69,10 @@ def main(argv: list[str] | None = None) -> int:
             if config is None:
                 run_record = simulate_run(scenario, run_id=args.run_id)
             else:
-                if args.run_id is not None:  # fail before minutes of model calls, not after
-                    validate_run_id(args.run_id)
-                    if (args.out / "runs" / f"{args.run_id}.json").exists():
-                        raise ValueError(f"run id {args.run_id!r} already exists; evidence is never overwritten")
+                # Fail before minutes of model calls, not after them.
+                check_can_write(args.out, [] if args.run_id is None else [args.run_id])
+                for warning in scenario_warnings(scenario):
+                    print(f"aes: warning: {_printable(warning)}", file=sys.stderr)
                 run_record = run_model_scenario(scenario, config, run_id=args.run_id, on_step=_print_step)
             run_path, evidence_path = write_run_artifacts(run_record, args.out)
         except (OSError, ValueError) as exc:
@@ -82,8 +83,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Evidence appended to {evidence_path}")
         if config is not None:
             print(f"Result: {run_record.outputs['score']['reason']}")
-            if (config.judge_url, config.judge_model) == (config.agent_url, config.agent_model):
-                print("aes: warning: the agent graded its own replies", file=sys.stderr)
+            for warning in run_warnings(run_record):
+                print(f"aes: warning: {_printable(warning)}", file=sys.stderr)
             return 0
         warning = "aes: warning: stub run, no agent was evaluated; success=true only means the run completed."
         if scenario.ignored_fields:
